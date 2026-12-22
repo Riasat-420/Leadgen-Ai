@@ -14,6 +14,7 @@ build/
 venv/
 env/
 .venv/
+.venv313/
 .env.local
 
 # Environment secrets (NEVER commit real keys)
@@ -42,6 +43,11 @@ desktop.ini
 # Logs
 *.log
 logs/
+data/
+outputs/
+.courier78/
+.pip-temp/
+backend/tmp*/
 
 # Node (if added later)
 node_modules/

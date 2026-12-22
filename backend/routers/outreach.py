@@ -8,6 +8,7 @@ from typing import Optional
 
 from database import get_db, Lead, OutreachLog
 from outreach.email_sender import send_email, can_send_email, emails_sent_today
+from config import ENABLE_OUTREACH
 
 router = APIRouter(prefix="/api/outreach", tags=["outreach"])
 
@@ -26,6 +27,8 @@ class ReplyUpdate(BaseModel):
 
 @router.post("/send-email")
 def send_email_endpoint(req: SendEmailRequest, db: Session = Depends(get_db)):
+    if not ENABLE_OUTREACH:
+        raise HTTPException(status_code=410, detail="Outreach is disabled. LeadGen is running in research mode.")
     lead = db.query(Lead).filter(Lead.id == req.lead_id).first()
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
@@ -43,9 +46,11 @@ def send_email_endpoint(req: SendEmailRequest, db: Session = Depends(get_db)):
     if not body:
         raise HTTPException(status_code=400, detail="No message body — generate messages first")
 
-    to_email = req.to_email or lead.email
+    to_email = (lead.decision_maker_email or "").strip()
     if not to_email:
-        raise HTTPException(status_code=400, detail="No email address for this lead")
+        raise HTTPException(status_code=400, detail="No decision-maker email recorded for this lead")
+    if req.to_email.strip().casefold() != to_email.casefold():
+        raise HTTPException(status_code=400, detail="Recipient must match the recorded decision-maker email")
 
     success = send_email(to_email, subject, body, req.lead_id, req.follow_up_number)
     db.refresh(lead)
@@ -155,7 +160,7 @@ def get_inbox_conversations(db: Session = Depends(get_db)):
         conversations.append({
             "id": lead.id,
             "business_name": lead.business_name,
-            "email": lead.email,
+            "email": lead.decision_maker_email,
             "status": lead.status,
             "reply_received": lead.reply_received,
             "last_message": last_message,
@@ -197,7 +202,7 @@ def get_conversation_thread(lead_id: int, db: Session = Depends(get_db)):
         "lead": {
             "id": lead.id,
             "business_name": lead.business_name,
-            "email": lead.email,
+            "email": lead.decision_maker_email,
             "status": lead.status
         },
         "thread": thread

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Import & Verify — LeadGen AI</title>
+<style>
+body{font:15px system-ui,sans-serif;margin:0;background:#f3f6fa;color:#183047}main{max-width:1180px;margin:auto;padding:28px}header{display:flex;align-items:center;justify-content:space-between}h1{margin-bottom:6px}h2{font-size:20px}p{line-height:1.55}section{background:white;border:1px solid #d9e2ec;border-radius:12px;padding:22px;margin:20px 0}label{display:block;margin:12px 0 5px;font-weight:600}input,textarea,select,button{font:inherit;padding:10px;border:1px solid #bfccda;border-radius:6px;box-sizing:border-box}input,textarea{width:100%}textarea{font-family:ui-monospace,monospace}button{cursor:pointer;background:#183b56;color:white;margin:8px 8px 8px 0}button:disabled{opacity:.5;cursor:wait}a{color:#075ea8}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:10px;border-bottom:1px solid #d9e2ec;vertical-align:top}th{background:#edf3f8}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6fa;padding:12px;max-height:420px;overflow:auto}.status{background:#e5eef7;padding:12px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}small{color:#52697e}.mapping{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}.mapping select{width:100%}dialog{width:min(850px,90vw);border:1px solid #b8c9da;border-radius:12px;max-height:90vh;overflow:auto}summary{cursor:pointer;padding:8px}#review-fields{min-height:220px}#message{position:sticky;top:0;z-index:5}button.secondary{background:#e9f0f7;color:#183b56}
+</style></head><body><main>
+<header><div><h1>Import &amp; Verify</h1><p>Company, person and contact evidence checked separately.</p></div><a href="/">Back to dashboard</a></header>
+<div id="message" class="status" role="status">Import raw data, review uncertain matches, then download Excel.</div>
+<section><h2>1. Import your raw data</h2><p>Upload CSV, TSV or JSON, or paste an export including its header row. Original rows are preserved. Unsupported fields stay blank in the verified export.</p>
+<div class="grid"><div><label for="batch-name">Batch name</label><input id="batch-name" value="New lead batch"></div><div><label for="town">Default town (only for blank rows)</label><input id="town" placeholder="Glasgow"></div><div><label for="country">Country</label><input id="country" value="United Kingdom"></div></div>
+<label for="file">Raw export</label><input type="file" id="file" accept=".csv,.tsv,.json,.txt">
+<label for="raw">Or paste your table / JSON</label><textarea id="raw" rows="7" placeholder="Company Name&#9;Company Website&#9;Town"></textarea>
+<button id="preview">Preview &amp; map columns</button><button id="import" disabled>Import &amp; verify batch</button>
+<div id="mapping" class="mapping"></div><pre id="preview-result" hidden></pre>
+</section>
+<section><h2>Companies House connection</h2><p id="connection"></p><small>Optional for UK limited-company checks. Create an API key in your Companies House developer account. Enter it here, never in chat. It is stored in this app’s local settings database.</small>
+<label for="ch-key">API key</label><input type="password" id="ch-key" autocomplete="new-password"><button id="save-key">Save key</button></section>
+<section><header><h2>2. Review and export</h2><button id="refresh" class="secondary">Refresh batches</button></header><label for="batches">Batch</label><select id="batches"></select><button id="export">Generate XLSX</button>
+<p id="counts"></p><p id="export-result"></p><small>Only ready or explicitly approved records enter the Leads sheet. Review, duplicates and raw data are separate. Published contact details are not phone- or inbox-tested.</small>
+<div class="table-wrap"><table><thead><tr><th>ID</th><th>Company / town</th><th>Status</th><th>Published contacts</th><th>Review</th></tr></thead><tbody id="records"></tbody></table></div></section>
+</main>
+<dialog id="review-dialog"><h2 id="review-title"></h2><pre id="review-evidence"></pre>
+<p>Read each source before approving. A named email or direct work number requires a source explicitly associating it with that person. Leave unknown fields blank.</p>
+<label for="review-identity">Identity corrections (JSON, used by Verify again)</label><textarea id="review-identity" rows="5"></textarea>
+<label for="review-fields">Supported fields (JSON, used by Approve)</label><textarea id="review-fields"></textarea><small>Each field requires value, source_url and evidence_snippet. Set a field to null to clear it. Allowed fields: company_name, company_number, website, town, company_phone, general_email, person_name, person_role, named_work_email, direct_work_phone, linkedin_profile.</small>
+<label for="review-note">Review note (required)</label><input id="review-note" placeholder="Explain the identity or contact evidence you checked">
+<label for="duplicate-id">Canonical record ID (for Mark duplicate)</label><input id="duplicate-id" type="number" min="1">
+<button data-action="verify">Verify again / keep separate</button><button data-action="approve">Approve evidence</button><button data-action="duplicate">Mark duplicate</button><button data-action="reject">Reject</button><button id="close" class="secondary">Close</button><p id="review-error" role="alert"></p></dialog>
+<script src="/js/verification.js"></script></body></html>

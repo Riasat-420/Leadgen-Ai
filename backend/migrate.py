@@ -6,7 +6,8 @@ import sqlite3
 import os
 from config import DATABASE_URL
 
-DB_PATH = os.path.join(os.path.dirname(__file__), "leadgen.db")
+from sqlalchemy.engine import make_url
+DB_PATH = make_url(DATABASE_URL).database
 
 def run_migrations():
     if "sqlite" not in DATABASE_URL:
@@ -24,6 +25,29 @@ def run_migrations():
     # ── 1. Check & Update 'leads' table ───────────────────────────
     cursor.execute("PRAGMA table_info(leads)")
     leads_columns = [col[1] for col in cursor.fetchall()]
+
+    lead_columns = {
+        "crawl_status": "TEXT",
+        "website_data": "TEXT",
+        "decision_maker_name": "TEXT",
+        "decision_maker_title": "TEXT",
+        "decision_maker_email": "TEXT",
+        "decision_maker_phone": "TEXT",
+        "linkedin_profile": "TEXT",
+        "hiring_status": "TEXT DEFAULT 'Unknown'",
+        "hiring_details": "TEXT",
+        "source_urls": "TEXT",
+        "scrape_job_id": "INTEGER",
+        "qualification_status": "TEXT DEFAULT 'needs_review'",
+        "qualification_reason": "TEXT",
+        "enrichment_data": "TEXT",
+        "enrichment_confidence": "REAL",
+        "research_sources": "TEXT",
+    }
+    for col_name, col_type in lead_columns.items():
+        if col_name not in leads_columns:
+            cursor.execute(f"ALTER TABLE leads ADD COLUMN {col_name} {col_type}")
+            conn.commit()
 
     if "source" not in leads_columns:
         print("[Migration] Adding 'source' column to 'leads' table...")
@@ -56,6 +80,12 @@ def run_migrations():
                 print(f"[Migration] '{col_name}' column added successfully.")
             except Exception as e:
                 print(f"[Migration] Error adding '{col_name}' column: {e}")
+
+    cursor.execute("PRAGMA table_info(scrape_jobs)")
+    job_columns = [col[1] for col in cursor.fetchall()]
+    if job_columns and 'task_payload' not in job_columns:
+        cursor.execute('ALTER TABLE scrape_jobs ADD COLUMN task_payload TEXT')
+        conn.commit()
 
     # Create indexes if they were added
     try:

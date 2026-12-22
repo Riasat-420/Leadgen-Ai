@@ -28,18 +28,16 @@
   </div>
 
   <nav class="sidebar-nav">
+    <a href="/verify.html" class="api-docs-link"><span>Import &amp; Verify</span></a>
     <a href="#" class="nav-item active" data-view="dashboard" id="nav-dashboard">
       <span class="nav-icon"><i data-lucide="layout-dashboard"></i></span>
       <span>Dashboard</span>
     </a>
+    <a href="#" class="nav-item" data-view="scraper" id="nav-scraper"><span class="nav-icon"><i data-lucide="layers"></i></span><span>Batches</span></a>
     <a href="#" class="nav-item" data-view="leads" id="nav-leads">
       <span class="nav-icon"><i data-lucide="users"></i></span>
       <span>Leads</span>
       <span class="nav-badge" id="badge-leads">0</span>
-    </a>
-    <a href="#" class="nav-item" data-view="scraper" id="nav-scraper">
-      <span class="nav-icon"><i data-lucide="scan-search"></i></span>
-      <span>Scraper</span>
     </a>
     <a href="#" class="nav-item" data-view="outreach" id="nav-outreach">
       <span class="nav-icon"><i data-lucide="send"></i></span>
@@ -209,6 +207,7 @@
       </select>
       <select class="filter-select" id="filter-city">
         <option value="">All Cities</option>
+        <option value="Birmingham">Birmingham</option>
         <option value="Dubai">Dubai</option>
         <option value="Montreal">Montreal</option>
       </select>
@@ -219,6 +218,22 @@
         <option value="freelancer">Freelancer</option>
         <option value="linkedin">LinkedIn</option>
         <option value="fiverr">Fiverr</option>
+      </select>
+      <select class="filter-select" id="filter-job">
+        <option value="">All Scrape Batches</option>
+      </select>
+      <select class="filter-select" id="filter-sort">
+        <option value="created_at:desc">Newest First</option>
+        <option value="created_at:asc">Oldest First</option>
+        <option value="business_name:asc">Business A–Z</option>
+        <option value="lead_score:desc">Highest Score</option>
+        <option value="scrape_job_id:desc">Latest Batch First</option>
+      </select>
+      <select class="filter-select" id="filter-qualification" onchange="loadLeads(1)">
+        <option value="">All Qualification States</option>
+        <option value="needs_review">Needs Review</option>
+        <option value="qualified">Qualified</option>
+        <option value="rejected">Rejected</option>
       </select>
       <select class="filter-select" id="filter-score">
         <option value="">Any Score</option>
@@ -235,6 +250,9 @@
     <div class="card table-card">
       <div class="card-header">
         <h2 class="card-title">All Leads <span class="count-badge" id="leads-count">0</span></h2>
+        <div style="display:flex;align-items:center;gap:8px">
+          <input id="leads-csv-file" type="file" accept=".csv,text/csv" hidden onchange="importLeadsCsv(this)" />
+          <button class="btn btn-sm" onclick="document.getElementById('leads-csv-file').click()">Import lead CSV</button>
         <div class="bulk-actions" id="bulk-actions" style="display:none; gap: 8px;">
           <button class="btn btn-sm" onclick="bulkAnalyze()">
             <i data-lucide="cpu"></i> Analyze Selected
@@ -249,6 +267,7 @@
             <i data-lucide="trash-2"></i> Delete Selected
           </button>
         </div>
+        </div>
       </div>
       <div class="table-wrap">
         <table class="leads-table" id="leads-table">
@@ -257,6 +276,7 @@
               <th><input type="checkbox" id="select-all" /></th>
               <th>Business</th>
               <th>City</th>
+              <th>Batch</th>
               <th>Category</th>
               <th>Email</th>
               <th>Score</th>
@@ -267,7 +287,7 @@
             </tr>
           </thead>
           <tbody id="leads-tbody">
-            <tr><td colspan="10" class="empty-state">Loading leads...</td></tr>
+            <tr><td colspan="11" class="empty-state">Loading leads...</td></tr>
           </tbody>
         </table>
       </div>
@@ -316,7 +336,14 @@
             </div>
             <div class="form-group">
               <label class="form-label" for="scrape-max">Max Results</label>
-              <input type="number" id="scrape-max" class="form-input" value="30" min="5" max="100" />
+              <input type="number" id="scrape-max" class="form-input" value="30" min="1" max="100" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="maps-provider">Google Maps provider</label>
+              <select id="maps-provider" class="form-input">
+                <option value="apify">Apify (uses account credits)</option>
+                <option value="local">Local Playwright</option>
+              </select>
             </div>
             <button class="btn btn-primary btn-full" id="scrape-btn" onclick="startScrape()">
               <i data-lucide="play"></i> Start Scraping
@@ -428,6 +455,7 @@
                 <span>Scanned: <strong id="job-scanned" style="color:var(--text)">0</strong> pages</span>
               </div>
             </div>
+            <div id="job-controls" style="display:flex;gap:6px;margin-top:14px;flex-wrap:wrap;"></div>
           </div>
         </div>
       </div>
@@ -453,10 +481,11 @@
               <th>Found</th>
               <th>Progress</th>
               <th>Started</th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody id="jobs-tbody">
-            <tr><td colspan="6" class="empty-state">No jobs yet</td></tr>
+            <tr><td colspan="7" class="empty-state">No jobs yet</td></tr>
           </tbody>
         </table>
       </div>
@@ -820,8 +849,8 @@
   <section class="view" id="view-settings">
     <div style="max-width:800px;display:flex;flex-direction:column;gap:1.5rem;">
       
-      <!-- Connection Panel -->
-      <div class="card" style="padding:24px;">
+      <!-- Connection Panel (disabled in research mode) -->
+      <div class="card" id="smtp-settings-panel" style="padding:24px;display:none;">
         <div style="border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:20px;">
           <h2 style="font-size:16px;font-weight:600;color:var(--text);margin:0;display:flex;align-items:center;gap:8px;">
             <i data-lucide="mail" style="width:18px;height:18px;color:var(--primary);"></i> SMTP Server Configuration
@@ -867,8 +896,8 @@
         </div>
       </div>
 
-      <!-- IMAP Server Sync Panel -->
-      <div class="card" style="padding:24px;">
+      <!-- IMAP Server Sync Panel (disabled in research mode) -->
+      <div class="card" id="imap-settings-panel" style="padding:24px;display:none;">
         <div style="border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:20px;">
           <h2 style="font-size:16px;font-weight:600;color:var(--text);margin:0;display:flex;align-items:center;gap:8px;">
             <i data-lucide="inbox" style="width:18px;height:18px;color:var(--primary);"></i> IMAP Reply Sync Server Configuration
@@ -890,11 +919,23 @@
 
       <!-- Gemini AI Configuration Panel -->
       <div class="card" style="padding:24px;">
+        <h2 style="font-size:16px;font-weight:600;color:var(--text)">Apify accounts</h2>
+        <p style="font-size:12px;color:var(--text-3)">Add accounts and choose which account future research jobs use.</p>
+        <div id="apify-connections" style="display:grid;gap:10px;margin:16px 0"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px">
+          <input id="apify-connection-name" class="form-input" placeholder="Account label" />
+          <input id="apify-connection-token" class="form-input" type="password" placeholder="Apify token, or leave blank to use configured token" />
+          <button class="btn btn-primary" onclick="addApifyConnection()">Add account</button>
+        </div>
+      </div>
+
+      <!-- Gemini AI Configuration Panel -->
+      <div class="card" style="padding:24px;">
         <div style="border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:20px;">
           <h2 style="font-size:16px;font-weight:600;color:var(--text);margin:0;display:flex;align-items:center;gap:8px;">
             <i data-lucide="cpu" style="width:18px;height:18px;color:var(--primary);"></i> Gemini AI Configuration
           </h2>
-          <p style="font-size:12px;color:var(--text-3);margin-top:4px;">Configure your Gemini API key to customize AI analysis and email outreach generation.</p>
+          <p style="font-size:12px;color:var(--text-3);margin-top:4px;">Configure Gemini for lead enrichment, classification, and research notes. Outreach is disabled.</p>
         </div>
 
         <div style="display:grid;grid-template-columns:1fr;gap:16px;margin-bottom:20px;">
@@ -906,6 +947,10 @@
                 <i data-lucide="shield-check" style="width:14px;height:14px;"></i> Test Key
               </button>
             </div>
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label class="form-label">Gemini Model</label>
+            <input type="text" id="sett-gemini-model" class="form-input" placeholder="gemini-3.8-flash" />
           </div>
         </div>
       </div>
@@ -998,13 +1043,13 @@
 <!-- ── Toast ─────────────────────────────────────────────── -->
 <div class="toast-container" id="toast-container"></div>
 
-<script src="js/api.js"></script>
-<script src="js/app.js"></script>
-<script src="js/leads.js"></script>
-<script src="js/scraper.js"></script>
-<script src="js/outreach.js"></script>
-<script src="js/settings.js"></script>
-<script src="js/inbox.js"></script>
+<script src="js/api.js?v=20261217-2"></script>
+<script src="js/app.js?v=20261218-1"></script>
+<script src="js/leads.js?v=20261217-2"></script>
+<script src="js/scraper.js?v=20261218-1"></script>
+<script src="js/outreach.js?v=20261217-2"></script>
+<script src="js/settings.js?v=20261217-2"></script>
+<script src="js/inbox.js?v=20261217-2"></script>
 <!-- Initialize Lucide icons after all content is loaded -->
 <script>lucide.createIcons();</script>
 </body>
