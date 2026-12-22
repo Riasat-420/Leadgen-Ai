@@ -3,6 +3,33 @@
 let _leadsPage     = 1;
 let _leadsTotal    = 0;
 let _leadsPageSize = 20;
+let _leadJobsLoaded = false;
+
+async function loadLeadJobFilter(force = false) {
+  const select = document.getElementById('filter-job');
+  if (!select || (_leadJobsLoaded && !force)) return;
+  try {
+    const jobs = await API.getJobs();
+    select.innerHTML = '<option value="">All Scrape Batches</option>' + jobs.map(job =>
+      `<option value="${job.id}">#${job.id} — ${esc(job.query || 'Scrape job')}</option>`
+    ).join('');
+    _leadJobsLoaded = true;
+  } catch (e) { console.warn('Could not load scrape batches', e); }
+}
+
+async function importLeadsCsv(input) {
+  const file = input.files?.[0];
+  if (!file) return;
+  try {
+    const result = await API.importLeadsCsv(file);
+    toast(`CSV imported: ${result.created} added, ${result.updated} updated, ${result.skipped} skipped`, 'success');
+    if (result.row_errors?.length) console.warn('CSV rows needing review:', result.row_errors);
+    input.value = '';
+    loadLeads(1);
+  } catch (error) {
+    toast(error.message || 'CSV import failed', 'error');
+  }
+}
 
 // ── Real-Time Polling Engine ────────────────────────────────
 const _activeLeadPollers = new Map();
@@ -47,6 +74,10 @@ function startPollingLead(leadId) {
 // ── Load Leads ──────────────────────────────────────────────
 async function loadLeads(page = 1) {
   _leadsPage = page;
+  await loadLeadJobFilter(true);
+
+  const sortValue = document.getElementById('filter-sort')?.value || 'created_at:desc';
+  const [sort_by, sort_dir] = sortValue.split(':');
 
   const params = {
     page,
@@ -56,10 +87,14 @@ async function loadLeads(page = 1) {
     min_score: document.getElementById('filter-score')?.value  || '',
     search:    document.getElementById('lead-search')?.value   || '',
     source:    document.getElementById('filter-source')?.value   || '',
+    job_id:    document.getElementById('filter-job')?.value      || '',
+    qualification_status: document.getElementById('filter-qualification')?.value || '',
+    sort_by,
+    sort_dir,
   };
 
   const tbody = document.getElementById('leads-tbody');
-  tbody.innerHTML = '<tr><td colspan="10" class="empty-state">Loading...</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="11" class="empty-state">Loading...</td></tr>';
 
   try {
     const data = await API.getLeads(params);
@@ -69,7 +104,7 @@ async function loadLeads(page = 1) {
     document.getElementById('badge-leads').textContent = data.total;
 
     if (!data.leads || data.leads.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="10" class="empty-state">
+      tbody.innerHTML = `<tr><td colspan="11" class="empty-state">
         No leads found. Run the scraper to collect some!
       </td></tr>`;
       document.getElementById('leads-pagination').innerHTML = '';
@@ -90,8 +125,9 @@ async function loadLeads(page = 1) {
           </div>
         </td>
         <td>${esc(lead.city || '—')}</td>
+        <td><span class="job-status-badge completed" style="font-size:10px">${lead.scrape_job_id ? `#${lead.scrape_job_id}` : 'Unassigned'}</span></td>
         <td><span style="font-size:11px;color:var(--text-3)">${esc(lead.category || '—')}</span></td>
-        <td><span style="font-size:12px;font-weight:500;color:var(--primary);word-break:break-all">${esc(lead.email || '—')}</span></td>
+        <td><span style="font-size:12px;font-weight:500;color:var(--primary);word-break:break-all">${esc(lead.decision_maker_email || '—')}</span></td>
         <td>${scoreBadge(lead.lead_score)}</td>
         <td>
           ${lead.google_rating
@@ -135,7 +171,7 @@ async function loadLeads(page = 1) {
 
   } catch (e) {
     console.error('Load leads error:', e);
-    tbody.innerHTML = `<tr><td colspan="10" class="empty-state" style="color:var(--red)">Error loading leads: ${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="11" class="empty-state" style="color:var(--red)">Error loading leads: ${esc(e.message)}</td></tr>`;
   }
 }
 
@@ -288,7 +324,7 @@ async function bulkSendEmails() {
       const lead = await API.getLead(id);
       
       // Validation checks
-      if (!lead.email || !lead.email.trim()) {
+      if (!lead.decision_maker_email || !lead.decision_maker_email.trim()) {
         skippedCount++;
         continue;
       }
@@ -300,7 +336,7 @@ async function bulkSendEmails() {
       // Trigger the send email API
       await API.sendEmail({
         lead_id: id,
-        to_email: lead.email,
+        to_email: lead.decision_maker_email,
         subject: lead.cold_email_subject,
         body: lead.cold_email_body
       });
@@ -334,4 +370,8 @@ async function bulkSendEmails() {
 // Filter: search on Enter
 document.getElementById('lead-search')?.addEventListener('keydown', e => {
   if (e.key === 'Enter') loadLeads(1);
+});
+
+['filter-job', 'filter-sort'].forEach(id => {
+  document.getElementById(id)?.addEventListener('change', () => loadLeads(1));
 });

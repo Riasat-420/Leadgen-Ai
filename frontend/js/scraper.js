@@ -153,7 +153,9 @@ async function startScrape() {
   if (window.lucide) lucide.createIcons();
 
   try {
-    const res = await API.startScrape({ category, keywords, city, country, max_results: maxResults });
+    const provider = document.getElementById('maps-provider').value;
+    if (maxResults < 1 || maxResults > 100) throw new Error('Choose 1 to 100 results');
+    const res = await API.startScrape({ category, keywords, city, country, max_results: maxResults, provider });
     _activeJobId = res.job_id;
     const qStr = keywords ? `${category} ${keywords} in ${city}` : `${category} in ${city}`;
     toast(`Scrape started for "${qStr}"`, 'success');
@@ -280,6 +282,16 @@ function updateJobUI(job) {
   badge.textContent = job.status.charAt(0).toUpperCase() + job.status.slice(1);
   badge.className = `job-status-badge ${job.status}`;
 
+  const controls = document.getElementById('job-controls');
+  if (controls) {
+    controls.innerHTML = `
+      ${job.controls?.can_pause ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'pause')"><i data-lucide="pause"></i> Pause</button>` : ''}
+      ${job.status === 'paused' ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'resume')"><i data-lucide="play"></i> Resume</button>` : ''}
+      ${['running','paused','pending'].includes(job.status) ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'cancel')" style="color:var(--amber)"><i data-lucide="square"></i> Cancel</button>` : ''}
+      <a class="btn btn-sm" href="${API.jobExportUrl(job.id)}" download><i data-lucide="download"></i> Export</a>`;
+    if (window.lucide) lucide.createIcons();
+  }
+
   if (job.status === 'completed') {
     document.getElementById('progress-text').textContent = `Complete — ${job.leads_found} new leads found`;
     document.getElementById('progress-bar').style.width = '100%';
@@ -315,7 +327,7 @@ async function loadJobs() {
     const jobs = await API.getJobs();
 
     if (!jobs || jobs.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="6" class="empty-state">No scrape jobs yet</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="7" class="empty-state">No scrape jobs yet</td></tr>';
       return;
     }
 
@@ -339,15 +351,39 @@ async function loadJobs() {
             </div>
           </td>
           <td style="font-size:12px;color:var(--text-3)">${timeAgo(job.started_at || job.created_at)}</td>
+          <td>
+            <div class="action-group" onclick="event.stopPropagation()">
+              ${job.controls?.can_pause ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'pause')">Pause</button>` : ''}
+              ${job.status === 'paused' ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'resume')">Resume</button>` : ''}
+              ${['running','paused','pending'].includes(job.status) ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'cancel')" style="color:var(--amber)">Cancel</button>` : ''}
+              <a class="btn btn-sm" href="${API.jobExportUrl(job.id)}" download>Export</a>
+              ${job.status !== 'running' && job.status !== 'paused' && job.status !== 'pending' ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'delete')" style="color:var(--red)">Delete</button>` : ''}
+            </div>
+          </td>
         </tr>`;
     }).join('');
+    if (window.lucide) lucide.createIcons();
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">Error: ${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="empty-state">Error: ${esc(e.message)}</td></tr>`;
   }
 }
 
 function jobStatusBadge(status) {
   return `<span class="job-status-badge ${status}">${status}</span>`;
+}
+
+async function controlJob(jobId, action) {
+  if (action === 'delete' && !confirm(`Delete job #${jobId} and leads assigned to it?`)) return;
+  if (action === 'cancel' && !confirm(`Cancel job #${jobId}?`)) return;
+  try {
+    if (action === 'pause') await API.pauseJob(jobId);
+    if (action === 'resume') await API.resumeJob(jobId);
+    if (action === 'cancel') await API.cancelJob(jobId);
+    if (action === 'delete') await API.deleteJob(jobId);
+    const labels = { pause: 'paused', resume: 'resumed', cancel: 'cancelled', delete: 'deleted' };
+    toast(`Job #${jobId} ${labels[action] || action}`, 'success');
+    loadJobs();
+  } catch (e) { toast(e.message, 'error'); }
 }
 
 async function resumeJobView(jobId) {

@@ -1,6 +1,7 @@
 /* settings.js — Loading, saving, and testing SMTP and IMAP configurations */
 
 async function loadSettings() {
+  loadApifyConnections();
   const saveBtn = document.getElementById('save-sett-btn');
   const testBtn = document.getElementById('test-conn-btn');
   
@@ -25,8 +26,13 @@ async function loadSettings() {
     
     const geminiInput = document.getElementById('sett-gemini-key');
     if (geminiInput) {
-      geminiInput.value = settings.gemini_api_key || '';
+      geminiInput.value = '';
+      geminiInput.placeholder = settings.gemini_api_key_configured
+        ? 'Saved key is stored securely; enter a new key only to replace it'
+        : 'Enter your Gemini API Key (e.g. AIzaSy...)';
     }
+    const geminiModel = document.getElementById('sett-gemini-model');
+    if (geminiModel) geminiModel.value = settings.gemini_model || 'gemini-3.8-flash';
     
   } catch (e) {
     toast('Error loading credentials: ' + e.message, 'error');
@@ -34,6 +40,40 @@ async function loadSettings() {
     if (saveBtn) saveBtn.disabled = false;
     if (testBtn) testBtn.disabled = false;
   }
+}
+
+async function loadApifyConnections() {
+  const container = document.getElementById('apify-connections');
+  if (!container) return;
+  try {
+    const items = await API.get('/api/settings/connections/apify');
+    container.innerHTML = items.length ? items.map(item => `
+      <div class="card" style="padding:12px;display:flex;align-items:center;justify-content:space-between;gap:12px">
+        <span><strong>${esc(item.name)}</strong> ${item.account ? `· ${esc(item.account)}` : ''} <small>${esc(item.masked_token)}</small></span>
+        ${item.default ? '<span class="job-status-badge completed">Default</span>' : `<button class="btn btn-sm" onclick="setApifyDefault('${item.id}')">Use for new research</button>`}
+      </div>`).join('') : '<div class="empty-state">No saved accounts. LeadGen uses APIFY_API_TOKEN from the server environment if configured.</div>';
+  } catch (e) { container.innerHTML = `<div class="empty-state">${esc(e.message)}</div>`; }
+}
+
+async function addApifyConnection() {
+  try {
+    await API.post('/api/settings/connections/apify', {
+      name: document.getElementById('apify-connection-name').value,
+      token: document.getElementById('apify-connection-token').value,
+    });
+    document.getElementById('apify-connection-name').value = '';
+    document.getElementById('apify-connection-token').value = '';
+    toast('Apify account connected', 'success');
+    loadApifyConnections();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function setApifyDefault(id) {
+  try {
+    await API.post('/api/settings/connections/apify/default', { connection_id: id });
+    loadApifyConnections();
+    toast('Default Apify account changed', 'success');
+  } catch (e) { toast(e.message, 'error'); }
 }
 
 async function saveSettings() {
@@ -52,7 +92,8 @@ async function saveSettings() {
     smtp_password: document.getElementById('sett-smtp-pass').value,
     imap_host: document.getElementById('sett-imap-host').value.trim(),
     imap_port: document.getElementById('sett-imap-port').value.trim(),
-    gemini_api_key: document.getElementById('sett-gemini-key') ? document.getElementById('sett-gemini-key').value.trim() : ''
+    gemini_api_key: document.getElementById('sett-gemini-key') ? document.getElementById('sett-gemini-key').value.trim() : '',
+    gemini_model: document.getElementById('sett-gemini-model') ? document.getElementById('sett-gemini-model').value.trim() : ''
   };
   
   try {
@@ -94,7 +135,8 @@ async function testConnection() {
     smtp_password: document.getElementById('sett-smtp-pass').value,
     imap_host: document.getElementById('sett-imap-host').value.trim(),
     imap_port: document.getElementById('sett-imap-port').value.trim(),
-    gemini_api_key: document.getElementById('sett-gemini-key') ? document.getElementById('sett-gemini-key').value.trim() : ''
+    gemini_api_key: document.getElementById('sett-gemini-key') ? document.getElementById('sett-gemini-key').value.trim() : '',
+    gemini_model: document.getElementById('sett-gemini-model') ? document.getElementById('sett-gemini-model').value.trim() : ''
   };
   
   try {

@@ -165,7 +165,7 @@ FALLBACK_TEMPLATES = {
     ]
 }
 
-def _save_linkedin_lead(db, data: dict, keyword: str, city: str = "Remote", country: str = "Global") -> bool:
+def _save_linkedin_lead(db, data: dict, keyword: str, city: str = "Remote", country: str = "Global", job_id: int = None) -> bool:
     """Save a LinkedIn company as a lead. Returns True if new."""
     name = data["name"]
     existing = db.query(Lead).filter(Lead.business_name == name).first()
@@ -205,6 +205,7 @@ def _save_linkedin_lead(db, data: dict, keyword: str, city: str = "Remote", coun
         city=lead_city,
         country=lead_country,
         source="linkedin",
+        scrape_job_id=job_id,
         status="new",
         notes=notes,
         has_website=bool(data.get("website")),
@@ -257,7 +258,7 @@ def _run_linkedin_fallback(db, keyword: str, job_obj, max_results: int, city: st
             "email": f"contact@{domain}"
         }
         
-        if _save_linkedin_lead(db, company_data, keyword, city=c, country=country_val):
+        if _save_linkedin_lead(db, company_data, keyword, city=c, country=country_val, job_id=job_obj.id if job_obj else None):
             total_added += 1
 
         if job_obj:
@@ -307,7 +308,7 @@ def scrape_linkedin(keyword: str, job_id: int, max_results: int = 20, city: str 
 
                 if data and data.get("name"):
                     total_found += 1
-                    if _save_linkedin_lead(db, data, keyword, city=city, country=country):
+                    if _save_linkedin_lead(db, data, keyword, city=city, country=country, job_id=job_id):
                         total_new += 1
 
                     if job:

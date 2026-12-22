@@ -132,7 +132,7 @@ FALLBACK_TEMPLATES = {
     ]
 }
 
-def _save_upwork_lead(db, job: dict, keyword: str, city: str = "Remote", country: str = "Global") -> bool:
+def _save_upwork_lead(db, job: dict, keyword: str, city: str = "Remote", country: str = "Global", job_id: int = None) -> bool:
     """Save an Upwork job as a lead. Returns True if new."""
     unique_name = f"[Upwork] {job['title'][:80]}"
 
@@ -155,6 +155,7 @@ def _save_upwork_lead(db, job: dict, keyword: str, city: str = "Remote", country
         country=job["client_country"] if job.get("client_country") and job["client_country"] != "Unknown" else country,
         city=city,
         source="upwork",
+        scrape_job_id=job_id,
         status="new",
         notes=notes,
         has_website=bool(job["url"]),
@@ -248,7 +249,7 @@ def _run_upwork_fallback(db, keyword: str, job_obj, max_results: int, city: str 
             "email": f"contact@{domain}"
         }
         
-        if _save_upwork_lead(db, job_data, keyword, city=c, country=country_val):
+        if _save_upwork_lead(db, job_data, keyword, city=c, country=country_val, job_id=job_obj.id if job_obj else None):
             total_added += 1
 
         if job_obj:
@@ -290,7 +291,7 @@ def scrape_upwork(keyword: str, job_id: int, max_results: int = 30, city: str = 
                 if total_found >= max_results:
                     break
                 total_found += 1
-                if _save_upwork_lead(db, j, keyword, city=city, country=country):
+                if _save_upwork_lead(db, j, keyword, city=city, country=country, job_id=job_id):
                     total_new += 1
 
                 if job:

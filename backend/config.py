@@ -1,11 +1,34 @@
 import os
 from dotenv import load_dotenv
 
-load_dotenv()
+from pathlib import Path
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(PROJECT_ROOT / '.env')
+
+# The managed Windows environment may expose a dead localhost proxy
+# (127.0.0.1:9). It causes Google/Apify requests to fail before reaching the
+# internet. Real proxies remain supported by setting LEADGEN_BYPASS_PROXY=false.
+if os.getenv("LEADGEN_BYPASS_PROXY", "true").lower() in {"1", "true", "yes"}:
+    for _proxy_name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+        if os.getenv(_proxy_name, "").strip().lower().rstrip("/") in {
+            "http://127.0.0.1:9", "http://localhost:9"
+        }:
+            os.environ.pop(_proxy_name, None)
 
 # ── Gemini AI ──────────────────────────────────────────────
 GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
-GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+GEMINI_FALLBACK_MODELS: list[str] = [
+    value.strip() for value in os.getenv(
+        "GEMINI_FALLBACK_MODELS",
+        "gemini-3.8-flash,gemini-3.0-flash,gemini-2.5-flash,gemini-1.5-flash",
+    ).split(",") if value.strip()
+]
+ENABLE_OUTREACH: bool = os.getenv("ENABLE_OUTREACH", "false").lower() in {"1", "true", "yes"}
+FIRECRAWL_API_KEY: str = os.getenv("FIRECRAWL_API_KEY", "").strip()
+FIRECRAWL_BASE_URL: str = os.getenv("FIRECRAWL_BASE_URL", "https://api.firecrawl.dev").rstrip("/")
+FIRECRAWL_LOCAL: bool = os.getenv("FIRECRAWL_LOCAL", "false").lower() in {"1", "true", "yes"}
+LEADGEN_BYPASS_PROXY: bool = os.getenv("LEADGEN_BYPASS_PROXY", "true").lower() in {"1", "true", "yes"}
 
 # ── Gmail ──────────────────────────────────────────────────
 GMAIL_USER: str = os.getenv("GMAIL_USER", "")
@@ -19,6 +42,10 @@ TWILIO_FROM_NUMBER: str = os.getenv("TWILIO_FROM_NUMBER", "")
 
 # ── Database ───────────────────────────────────────────────
 DATABASE_URL: str = os.getenv("DATABASE_URL", "sqlite:///./leadgen.db")
+if DATABASE_URL.startswith('sqlite:///') and not DATABASE_URL.endswith(':memory:'):
+    db_path = Path(DATABASE_URL[len('sqlite:///'):])
+    if not db_path.is_absolute():
+        DATABASE_URL = 'sqlite:///' + (PROJECT_ROOT / 'backend' / db_path).resolve().as_posix()
 
 # ── Outreach limits ────────────────────────────────────────
 MAX_EMAILS_PER_DAY: int = int(os.getenv("MAX_EMAILS_PER_DAY", "50"))
@@ -40,20 +67,12 @@ TRACKING_BASE_URL: str = os.getenv("TRACKING_BASE_URL", "http://localhost:8005")
 
 # ── Pre-configured target markets ─────────────────────────
 DEFAULT_TARGETS = [
-    # Google Maps targets
-    {"platform": "google_maps", "category": "real estate agency", "city": "Dubai", "country": "UAE", "label": "Real Estate — Dubai"},
-    {"platform": "google_maps", "category": "cafe", "city": "Montreal", "country": "Canada", "label": "Cafes — Montreal"},
-    {"platform": "google_maps", "category": "restaurant", "city": "Montreal", "country": "Canada", "label": "Restaurants — Montreal"},
-    # Freelance platform targets
-    {"platform": "upwork", "keyword": "wordpress website", "label": "Upwork — WordPress Jobs"},
-    {"platform": "upwork", "keyword": "web design", "label": "Upwork — Web Design Jobs"},
-    {"platform": "upwork", "keyword": "SEO optimization", "label": "Upwork — SEO Jobs"},
-    {"platform": "freelancer", "keyword": "website design", "label": "Freelancer — Web Design"},
-    {"platform": "freelancer", "keyword": "digital marketing", "label": "Freelancer — Digital Marketing"},
-    # LinkedIn targets
-    {"platform": "linkedin", "keyword": "real estate Dubai", "label": "LinkedIn — Dubai Real Estate"},
-    {"platform": "linkedin", "keyword": "restaurant Montreal", "label": "LinkedIn — Montreal Restaurants"},
-    # Fiverr targets
-    {"platform": "fiverr", "keyword": "web design", "label": "Fiverr — Web Design Buyers"},
-    {"platform": "fiverr", "keyword": "SEO", "label": "Fiverr — SEO Buyers"},
+    {"platform": "google_maps", "category": "independent dental clinic", "city": "Birmingham", "country": "United Kingdom", "label": "Independent dental clinics — Birmingham"},
+    {"platform": "google_maps", "category": "independent physiotherapy clinic", "city": "Birmingham", "country": "United Kingdom", "label": "Independent physiotherapy clinics — Birmingham"},
+    {"platform": "google_maps", "category": "independent podiatry clinic", "city": "Birmingham", "country": "United Kingdom", "label": "Independent podiatry clinics — Birmingham"},
+    {"platform": "google_maps", "category": "independent optician", "city": "Birmingham", "country": "United Kingdom", "label": "Independent opticians — Birmingham"},
+    {"platform": "google_maps", "category": "independent dental clinic", "city": "London", "country": "United Kingdom", "label": "Independent dental clinics — London"},
+    {"platform": "google_maps", "category": "independent physiotherapy clinic", "city": "Manchester", "country": "United Kingdom", "label": "Independent physiotherapy clinics — Manchester"},
+    {"platform": "google_maps", "category": "independent podiatry clinic", "city": "Glasgow", "country": "United Kingdom", "label": "Independent podiatry clinics — Glasgow"},
+    {"platform": "google_maps", "category": "independent optician", "city": "Cardiff", "country": "United Kingdom", "label": "Independent opticians — Cardiff"},
 ]

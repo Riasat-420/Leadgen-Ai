@@ -8,7 +8,7 @@ from typing import Optional
 
 from google import genai
 from google.genai import types
-from config import GEMINI_API_KEY, GEMINI_MODEL, SENDER_NAME
+from config import GEMINI_API_KEY, GEMINI_MODEL, GEMINI_FALLBACK_MODELS, SENDER_NAME
 
 # Lazy client — initialized on first use
 _client = None
@@ -30,10 +30,44 @@ def _get_client():
         raise ValueError("Gemini API Key is not configured. Please set it in Settings.")
         
     if _client is None or api_key != _cached_api_key:
-        _client = genai.Client(api_key=api_key)
+        _client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(
+                timeout=15000,
+                client_args={"trust_env": False},
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
+        )
         _cached_api_key = api_key
         
     return _client
+
+
+def configured_model() -> str:
+    from database import get_setting
+    return get_setting("gemini_model", "").strip() or GEMINI_MODEL
+
+
+def model_candidates() -> list[str]:
+    return list(dict.fromkeys(
+        model for model in [configured_model(), *GEMINI_FALLBACK_MODELS] if model
+    ))
+
+
+def generate_content(contents: str):
+    """Call Gemini and fall back only when a model is unavailable."""
+    client = _get_client()
+    last_error = None
+    for model in model_candidates():
+        try:
+            response = client.models.generate_content(model=model, contents=contents)
+            if response.text:
+                return response, model
+        except Exception as exc:
+            last_error = exc
+            if "404" not in str(exc) and "NOT_FOUND" not in str(exc):
+                raise
+    raise RuntimeError(f"No configured Gemini model is available: {last_error}")
 
 
 def _safe_json(text: str) -> Optional[dict]:
@@ -72,8 +106,8 @@ Be concrete and extremely specific. Ground your points directly in their posting
 """
 
 ANALYSIS_PROMPT = """
-You are an expert digital marketing consultant and business analyst.
-Analyze this business and their web/online presence based on the data below.
+You are a careful business-research analyst enriching a lead database.
+Analyze this business and its public online presence. Do not invent facts.
 
 Business Info:
 - Name: {business_name}
@@ -93,11 +127,23 @@ Website Health (if applicable):
 - SEO Score: {seo_score}/100
 - Page Title: {page_title}
 
+For fashion and apparel leads, identify the likely niche, product types, independent-brand confidence,
+business model, ecommerce platform, wholesale/stockist signals, and growth signals when supported by evidence.
+
 Respond with ONLY a valid JSON object (no markdown, no extra text):
 {{
   "issues_found": ["specific problem 1", "specific problem 2", ...],
   "opportunities": ["improvement opportunity 1", "improvement opportunity 2", ...],
-  "pitch_angle": "the single most compelling angle to approach this business with — be specific to their situation"
+  "pitch_angle": "the most useful research insight for prioritising this lead",
+  "fashion_niche": "apparel, streetwear, bridal, accessories, etc. or unknown",
+  "product_types": ["..."],
+  "business_model": "DTC, wholesale, mixed, service, or unknown",
+  "independent_brand_confidence": 0,
+  "ecommerce_platform": "Shopify, WooCommerce, custom, marketplace, or unknown",
+  "growth_signals": ["..."],
+  "public_evidence": ["short evidence statement"],
+  "confidence": 0,
+  "next_research_action": "..."
 }}
 
 Be concrete and specific. Reference actual data from above. Max 5 issues, max 4 opportunities.
@@ -138,10 +184,7 @@ def analyze_lead(lead_data: dict) -> dict:
 
     try:
         client = _get_client()
-        response = client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=prompt,
-        )
+        response, _ = generate_content(prompt)
         result = _safe_json(response.text)
         if result:
             return result
@@ -249,10 +292,7 @@ def generate_messages(lead_data: dict, analysis: dict) -> dict:
         )
 
     try:
-        response = _get_client().models.generate_content(
-            model=GEMINI_MODEL,
-            contents=prompt,
-        )
+        response, _ = generate_content(prompt)
         result = _safe_json(response.text)
         if result:
             return result

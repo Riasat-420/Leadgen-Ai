@@ -38,12 +38,12 @@ cp .env.example .env
 ### 3. Run
 ```bash
 start.bat
-# Or: cd backend && python -m uvicorn main:app --reload
+# Or: python run.py
 ```
 
 ### 4. Open Dashboard
 ```
-http://localhost:8000
+http://localhost:8005
 ```
 
 ---

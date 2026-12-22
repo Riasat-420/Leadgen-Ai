@@ -15,8 +15,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from database import create_tables
 from migrate import run_migrations
 from outreach.email_sender import start_scheduler, stop_scheduler
+from config import ENABLE_OUTREACH
 from routers import leads, scraper, outreach, dashboard, settings
-from routers import tracking
+from routers import tracking, research, job_research
+from routers import verification as verification_router
+import verification
 
 app = FastAPI(
     title="LeadGen AI",
@@ -40,6 +43,14 @@ app.include_router(outreach.router)
 app.include_router(dashboard.router)
 app.include_router(tracking.router)
 app.include_router(settings.router)
+app.include_router(research.router)
+app.include_router(job_research.router)
+app.include_router(verification_router.router)
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "service": "LeadGen AI", "runtime_version": "verification-2026-12-21"}
 
 # ── Static Frontend ────────────────────────────────────────
 FRONTEND_DIR = os.path.join(os.path.dirname(__file__), "..", "frontend")
@@ -51,7 +62,10 @@ if os.path.exists(FRONTEND_DIR):
 def on_startup():
     run_migrations()
     create_tables()
-    start_scheduler()
+    verification.recover()
+    scraper.recover_jobs()
+    if ENABLE_OUTREACH:
+        start_scheduler()
     print("[LeadGen AI] Server running at http://localhost:8005")
     print("[LeadGen AI] Dashboard: http://localhost:8005")
     print("[LeadGen AI] API Docs:  http://localhost:8005/docs")
@@ -59,16 +73,12 @@ def on_startup():
 
 @app.on_event("shutdown")
 def on_shutdown():
-    stop_scheduler()
+    if ENABLE_OUTREACH:
+        stop_scheduler()
 
 
 # ── Health check ───────────────────────────────────────────
-@app.get("/api/health")
-def health():
-    return {"status": "ok", "service": "LeadGen AI"}
-
-
 if __name__ == "__main__":
     import uvicorn
     from config import HOST, PORT
-    uvicorn.run("main:app", host=HOST, port=PORT, reload=True)
+    uvicorn.run("main:app", host=HOST, port=PORT, reload=False)

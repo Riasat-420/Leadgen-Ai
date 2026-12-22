@@ -49,8 +49,8 @@ def sync_replies() -> int:
         leads_to_check = (
             db.query(Lead)
             .filter(
-                Lead.email.isnot(None),
-                Lead.email != "",
+                Lead.decision_maker_email.isnot(None),
+                Lead.decision_maker_email != "",
                 Lead.status == "contacted",
                 Lead.reply_received == False,
             )
@@ -62,7 +62,7 @@ def sync_replies() -> int:
             return 0
 
         # Build lookup table of lowercased emails
-        lead_map = {l.email.strip().lower(): l for l in leads_to_check}
+        lead_map = {l.decision_maker_email.strip().lower(): l for l in leads_to_check}
 
         # Search for messages from the last 7 days to scan
         date_since = (datetime.date.today() - datetime.timedelta(days=7)).strftime("%d-%b-%Y")
@@ -161,7 +161,7 @@ def sync_replies() -> int:
                         db.commit()
                         
                         synced_count += 1
-                        print(f"[IMAP] Synced incoming reply from {lead.email}")
+                        print(f"[IMAP] Synced incoming reply from {lead.decision_maker_email}")
 
         if mail:
             mail.logout()

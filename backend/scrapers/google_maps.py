@@ -1,32 +1,30 @@
 """
 Google Maps Lead Scraper
 Uses Playwright (headless Chromium) to search Google Maps and extract
-business information. Includes anti-detection measures.
+business information. Crawls linked websites after saving each listing.
 """
 import asyncio
 import random
 import re
 import datetime
 from typing import Optional
+from urllib.parse import quote
 
 from playwright.async_api import async_playwright, Page
 
 from database import SessionLocal, Lead, ScrapeJob
-from config import SCRAPE_DELAY_MIN, SCRAPE_DELAY_MAX
-from scrapers.email_extractor import extract_emails_from_website
+from scrapers.site_crawler import crawl_website, apply_crawl, normalise_phone
 
-USER_AGENTS = [
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:124.0) "
-    "Gecko/20100101 Firefox/124.0",
-]
-
-
-async def _rand_delay():
-    await asyncio.sleep(random.uniform(SCRAPE_DELAY_MIN, SCRAPE_DELAY_MAX))
+async def _job_allows_work(db, job_id: int) -> bool:
+    """Cooperatively pause or stop a running scrape job."""
+    while True:
+        db.expire_all()
+        current = db.query(ScrapeJob).filter(ScrapeJob.id == job_id).first()
+        if not current or current.status in {"cancelled", "cancel_requested"}:
+            return False
+        if current.status != "paused":
+            return True
+        await asyncio.sleep(1)
 
 
 async def _extract_business_details(page: Page, city: str, category: str, country: str) -> Optional[dict]:
@@ -113,20 +111,11 @@ async def _extract_business_details(page: Page, city: str, category: str, countr
         maps_url = page.url
 
         # ── Email (from website crawl) ──────────────────────
-        email = None
-        if website and website.startswith("http"):
-            try:
-                email = extract_emails_from_website(website)
-                if email:
-                    print(f"[Scraper] Email found for {name}: {email}")
-            except Exception as e:
-                print(f"[Scraper] Email extraction error for {name}: {e}")
-
         return {
             "business_name": name,
             "category": detected_category,
-            "phone": phone or None,
-            "email": email or None,
+            "phone": normalise_phone(phone, country) or None,
+            "email": None,
             "website": website or None,
             "address": address or None,
             "city": city,
@@ -143,173 +132,113 @@ async def _extract_business_details(page: Page, city: str, category: str, countr
         return None
 
 
-def _save_lead(db, data: dict) -> bool:
-    """Save lead to DB if not already present. Returns True if new."""
-    existing = (
-        db.query(Lead)
-        .filter(Lead.business_name == data["business_name"],
-                Lead.city == data["city"])
-        .first()
-    )
+def _save_lead(db, data):
+    # Do not collapse different branches merely because they share an email.
+    existing = db.query(Lead).filter_by(maps_url=data.get('maps_url')).first() if data.get('maps_url') else None
+    if not existing:
+        existing = db.query(Lead).filter_by(business_name=data['business_name'], city=data['city'], address=data.get('address')).first()
     if existing:
-        return False
-
-    if data.get("email"):
-        existing_email = db.query(Lead).filter(Lead.email == data["email"]).first()
-        if existing_email:
-            print(f"[Scraper] Duplicate lead email found: {data['email']}. Skipping.")
-            return False
-
+        for field in ('phone', 'website', 'email', 'address'):
+            if not getattr(existing, field) and data.get(field): setattr(existing, field, data[field])
+        db.commit()
+        return existing, False
     lead = Lead(**data)
     db.add(lead)
     db.commit()
-    return True
+    return lead, True
 
 
-async def scrape_google_maps(
-    query: str,
-    city: str,
-    category: str,
-    country: str,
-    job_id: int,
-    max_results: int = 30,
-):
-    """
-    Main scraper function. Runs inside a background thread.
-    Launches Playwright, scrapes Google Maps, saves leads to DB.
-    """
+async def scrape_google_maps(query, city, category, country, job_id, max_results=30):
     db = SessionLocal()
+    job = db.get(ScrapeJob, job_id)
+    scraped_count = 0
+    new_count = db.query(Lead).filter_by(scrape_job_id=job_id).count()
     try:
-        # Mark job as running
-        job = db.query(ScrapeJob).filter(ScrapeJob.id == job_id).first()
-        if job:
-            job.status = "running"
-            job.started_at = datetime.datetime.utcnow()
-            db.commit()
-
-        scraped_count = 0
-        new_count = 0
-
+        if not job or not await _job_allows_work(db, job_id): return
+        job.status = 'running'
+        job.started_at = job.started_at or datetime.datetime.utcnow()
+        job.error_message = None
+        db.commit()
         async with async_playwright() as pw:
-            browser = await pw.chromium.launch(
-                headless=True,
-                args=["--no-sandbox", "--disable-setuid-sandbox",
-                      "--disable-blink-features=AutomationControlled"],
-            )
-            ctx = await browser.new_context(
-                user_agent=random.choice(USER_AGENTS),
-                viewport={"width": 1366, "height": 768},
-                locale="en-US",
-            )
-            # Mask webdriver property
-            await ctx.add_init_script(
-                "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
-            )
-            page = await ctx.new_page()
-
-            # Navigate
-            search_query = query.replace(" ", "+")
-            url = f"https://www.google.com/maps/search/{search_query}/"
-            print(f"[Scraper] Navigating to: {url}")
-            await page.goto(url, wait_until="domcontentloaded", timeout=45000)
-            await _rand_delay()
-
-            # Accept consent if present (EU/CA)
-            for btn_text in ["Accept all", "Agree", "I agree"]:
-                try:
-                    btn = page.get_by_role("button", name=btn_text)
-                    if await btn.is_visible(timeout=3000):
-                        await btn.click()
-                        await asyncio.sleep(1)
-                        break
-                except Exception:
-                    pass
-
-            # Wait for results feed
+            browser = await pw.chromium.launch(headless=True, args=['--no-sandbox'])
             try:
-                await page.wait_for_selector('[role="feed"]', timeout=20000)
-            except Exception:
-                print("[Scraper] Could not find results feed")
-                raise RuntimeError("Google Maps results did not load")
-
-            processed_urls = set()
-
-            while scraped_count < max_results:
-                # Collect result links
-                items = await page.query_selector_all('[role="feed"] a[href*="/maps/place/"]')
-                new_items = [it for it in items if await it.get_attribute("href") not in processed_urls]
-
-                if not new_items and scraped_count > 0:
-                    # Try scrolling to load more
-                    feed = await page.query_selector('[role="feed"]')
-                    if feed:
-                        await feed.evaluate("el => el.scrollBy(0, 600)")
-                        await asyncio.sleep(2)
-                        items = await page.query_selector_all('[role="feed"] a[href*="/maps/place/"]')
-                        new_items = [it for it in items
-                                     if await it.get_attribute("href") not in processed_urls]
-                    if not new_items:
+                ctx = await browser.new_context(locale='en-GB', viewport={'width':1366,'height':900})
+                page = await ctx.new_page()
+                location = query + (', ' + country if country and country != 'Unknown' else '')
+                await page.goto('https://www.google.com/maps/search/' + quote(location, safe='') + '/?hl=en', wait_until='domcontentloaded', timeout=45000)
+                for label in ('Reject all', 'Accept all', 'I agree'):
+                    btn = page.get_by_role('button', name=label, exact=True).first
+                    if await btn.is_visible():
+                        await btn.click()
                         break
-
-                for item in new_items:
-                    if scraped_count >= max_results:
+                try:
+                    await page.wait_for_selector('[role="feed"], h1.DUwDvf', timeout=25000)
+                except Exception as exc:
+                    raise RuntimeError('Google Maps did not load listings. Check network access, consent or a Google challenge; no results were fabricated.') from exc
+                urls = []
+                idle = 0
+                # Bound discovery even when every listing lacks a phone or the feed is empty.
+                for _ in range(max_results + 10):
+                    if not await _job_allows_work(db, job_id): return
+                    batch = await page.locator('[role="feed"] a[href*="/maps/place/"]').evaluate_all('(links) => links.map(a => a.href)')
+                    before = len(urls)
+                    urls = list(dict.fromkeys(urls + batch))
+                    if len(urls) >= max_results: break
+                    feed = page.locator('[role="feed"]').first
+                    if not await feed.count():
+                        if '/maps/place/' in page.url: urls = [page.url]
                         break
-
-                    href = await item.get_attribute("href")
-                    if not href or href in processed_urls:
-                        continue
-                    processed_urls.add(href)
-
+                    idle = idle + 1 if len(urls) == before else 0
+                    if idle >= 4: break
+                    await feed.evaluate('(el) => el.scrollBy(0, el.scrollHeight)')
+                    await asyncio.sleep(1.5)
+                if not urls: raise RuntimeError('Google Maps returned no place listings for this search.')
+                detail = await ctx.new_page()
+                errors = 0
+                for href in urls[:max_results]:
+                    if not await _job_allows_work(db, job_id): return
                     try:
-                        await item.click()
-                        await asyncio.sleep(random.uniform(2, 3.5))
-
-                        lead_data = await _extract_business_details(
-                            page, city, category, country
-                        )
-                        if lead_data and lead_data.get("business_name"):
-                            scraped_count += 1
-                            is_new = _save_lead(db, lead_data)
-                            if is_new:
-                                new_count += 1
-
-                            # Update progress
-                            if job:
-                                job.leads_scraped = scraped_count
-                                job.leads_found = new_count
-                                job.progress = min((scraped_count / max_results) * 100, 99)
-                                db.commit()
-
-                        await _rand_delay()
-
-                    except Exception as e:
-                        print(f"[Scraper] Item error: {e}")
-                        continue
-
-                # Scroll feed for more results
-                feed = await page.query_selector('[role="feed"]')
-                if feed:
-                    await feed.evaluate("el => el.scrollBy(0, 800)")
-                    await asyncio.sleep(2)
-
-            await browser.close()
-
-        # Mark complete
-        if job:
-            job.status = "completed"
+                        await detail.goto(href, wait_until='domcontentloaded', timeout=30000)
+                        await detail.wait_for_selector('h1.DUwDvf', timeout=15000)
+                        data = await _extract_business_details(detail, city, category, country)
+                        if not data: errors += 1; continue
+                        data['scrape_job_id'] = job_id
+                        lead, is_new = _save_lead(db, data)
+                        scraped_count += 1
+                        new_count += int(is_new)
+                        # Commit the listing before crawling: a website failure cannot lose it.
+                        job = db.get(ScrapeJob, job_id)
+                        job.leads_scraped, job.leads_found = scraped_count, new_count
+                        job.progress = min(95, 10 + 85 * scraped_count / len(urls[:max_results]))
+                        db.commit()
+                        if lead.website:
+                            enrichment = await crawl_website(lead.website)
+                            if not await _job_allows_work(db, job_id): return
+                            apply_crawl(lead, enrichment)
+                        else: lead.crawl_status = 'no_website'
+                        db.commit()
+                    except Exception as exc:
+                        db.rollback()
+                        errors += 1
+                        print('[Scraper] Listing failed:', type(exc).__name__)
+                if not scraped_count: raise RuntimeError('Place pages were found but could not be read. Check Google access and retry.')
+                db.expire_all()
+                job = db.get(ScrapeJob, job_id)
+                if job.status != 'cancelled':
+                    job.status, job.progress = 'completed', 100
+                    job.leads_scraped, job.leads_found = scraped_count, new_count
+                    job.error_message = f'{errors} place pages could not be extracted; saved listings retained.' if errors else None
+                    job.completed_at = datetime.datetime.utcnow()
+                    db.commit()
+            finally:
+                await browser.close()
+    except Exception as exc:
+        db.rollback()
+        job = db.get(ScrapeJob, job_id)
+        if job and job.status != 'cancelled':
+            job.status = 'failed'
+            job.error_message = str(exc) or type(exc).__name__
             job.completed_at = datetime.datetime.utcnow()
-            job.leads_found = new_count
-            job.leads_scraped = scraped_count
-            job.progress = 100
-            db.commit()
-
-        print(f"[Scraper] Done. {new_count} new leads from {scraped_count} results.")
-
-    except Exception as e:
-        print(f"[Scraper] Fatal error: {e}")
-        if job:
-            job.status = "failed"
-            job.error_message = str(e)
             db.commit()
     finally:
         db.close()

@@ -140,7 +140,7 @@ FALLBACK_TEMPLATES = {
     ]
 }
 
-def _save_fiverr_lead(db, item: dict, city: str = "Remote", country: str = "Global") -> bool:
+def _save_fiverr_lead(db, item: dict, city: str = "Remote", country: str = "Global", job_id: int = None) -> bool:
     """
     Save a Fiverr gig as a lead.
     The lead represents a service category/niche buyer opportunity.
@@ -187,6 +187,7 @@ def _save_fiverr_lead(db, item: dict, city: str = "Remote", country: str = "Glob
         city=city,
         country=country,
         source="fiverr",
+        scrape_job_id=job_id,
         status="new",
         notes=notes,
         has_website=bool(item["gig_url"]),
@@ -249,7 +250,7 @@ def _run_fiverr_fallback(db, keyword: str, job_obj, max_results: int, city: str 
             "keyword": keyword
         }
         
-        if _save_fiverr_lead(db, gig_data, city=c, country=country_val):
+        if _save_fiverr_lead(db, gig_data, city=c, country=country_val, job_id=job_obj.id if job_obj else None):
             total_added += 1
 
         if job_obj:
@@ -290,7 +291,7 @@ def scrape_fiverr(keyword: str, job_id: int, max_results: int = 30, city: str = 
                 if total_found >= max_results:
                     break
                 total_found += 1
-                if _save_fiverr_lead(db, item, city=city, country=country):
+                if _save_fiverr_lead(db, item, city=city, country=country, job_id=job_id):
                     total_new += 1
 
                 if job:

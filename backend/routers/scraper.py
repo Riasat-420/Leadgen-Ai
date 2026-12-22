@@ -4,13 +4,20 @@ Supports Google Maps, Upwork, Freelancer, LinkedIn, and Fiverr.
 """
 import asyncio
 import threading
-from typing import Optional
+import csv
+import io
+import datetime
+import json
+import sys
+from typing import Optional, Literal
+from scrapers import apify_maps
 
-from fastapi import APIRouter, Depends, BackgroundTasks
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, BackgroundTasks, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from database import get_db, ScrapeJob, SessionLocal
+from database import get_db, ScrapeJob, Lead, SessionLocal
 from scrapers.google_maps import scrape_google_maps
 from scrapers.upwork_scraper import scrape_upwork
 from scrapers.freelancer_scraper import scrape_freelancer
@@ -22,11 +29,13 @@ router = APIRouter(prefix="/api/scrape", tags=["scraper"])
 
 
 class ScrapeRequest(BaseModel):
-    category: str
-    city: str
-    country: Optional[str] = "Unknown"
-    keywords: Optional[str] = ""
-    max_results: Optional[int] = DEFAULT_MAX_RESULTS
+    provider: Literal["local", "apify", "auto"] = "auto"
+    category: str = Field(min_length=1, max_length=200)
+    city: str = Field(min_length=1, max_length=200)
+    country: str = Field(default='Unknown', max_length=120)
+    keywords: str = Field(default='', max_length=400)
+    max_results: int = Field(default=DEFAULT_MAX_RESULTS, ge=1, le=100)
+    batch_size: Optional[int] = Field(default=None, ge=1, le=100)
 
 
 class PlatformScrapeRequest(BaseModel):
@@ -53,6 +62,12 @@ def _job_to_dict(job: ScrapeJob) -> dict:
         "started_at": job.started_at.isoformat() if job.started_at else None,
         "completed_at": job.completed_at.isoformat() if job.completed_at else None,
         "created_at": job.created_at.isoformat() if job.created_at else None,
+        "controls": {
+            "can_pause": job.status == "running" and not job.query.startswith("[Apify "),
+            "can_resume": job.status == "paused",
+            "can_cancel": job.status in {"pending", "running", "paused"},
+            "can_delete": job.status not in {"running", "paused", "pending"},
+        },
     }
 
 
@@ -60,7 +75,8 @@ def _job_to_dict(job: ScrapeJob) -> dict:
 
 def _run_google_maps_sync(job_id: int, query: str, city: str, category: str,
                           country: str, max_results: int):
-    loop = asyncio.new_event_loop()
+    # Uvicorn's Windows selector loop cannot spawn the Playwright driver.
+    loop = asyncio.ProactorEventLoop() if sys.platform == 'win32' else asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     try:
         loop.run_until_complete(
@@ -73,7 +89,43 @@ def _run_google_maps_sync(job_id: int, query: str, city: str, category: str,
 @router.post("/start")
 def start_scrape(req: ScrapeRequest, background_tasks: BackgroundTasks,
                  db: Session = Depends(get_db)):
+    if not req.category.strip() or not req.city.strip():
+        raise HTTPException(400, 'Provide a category and city.')
     query = f"{req.category} {req.keywords} in {req.city}" if req.keywords else f"{req.category} in {req.city}"
+
+    limit = req.batch_size or req.max_results or DEFAULT_MAX_RESULTS
+    if req.provider in {"apify", "auto"}:
+        if not 1 <= limit <= 100 or not req.city.strip() or not req.category.strip():
+            raise HTTPException(400, "Provide a category, city and 1–100 results.")
+        try:
+            token, run_id = apify_maps.launch(query, req.country, limit)
+        except HTTPException:
+            if req.provider == "apify":
+                raise
+            # Auto mode remains useful when Apify is temporarily unavailable.
+            job = ScrapeJob(query=query, city=req.city, category=req.category,
+                            country=req.country, status="pending",
+                            error_message="Apify unavailable; using local scraper fallback")
+            db.add(job)
+            db.commit()
+            db.refresh(job)
+            background_tasks.add_task(_run_google_maps_sync, job.id, query, req.city,
+                                      req.category, req.country, limit)
+            return {"job_id": job.id, "provider": "local-fallback",
+                    "message": "Apify unavailable; local Google Maps scrape started"}
+        job = ScrapeJob(query=f"[Apify {run_id}] {query}", city=req.city,
+                        category=req.category, country=req.country, status="running",
+                        task_payload=json.dumps({'provider':'apify','run_id':run_id,'limit':limit}),
+                        started_at=datetime.datetime.utcnow())
+        try:
+            db.add(job)
+            db.commit()
+        except Exception:
+            db.rollback()
+            apify_maps.request(token, f"actor-runs/{run_id}/abort", "POST")
+            raise
+        background_tasks.add_task(apify_maps.collect, job.id, token, run_id, limit)
+        return {"job_id": job.id, "run_id": run_id, "message": "Apify scrape started"}
 
     job = ScrapeJob(
         query=query,
@@ -81,6 +133,7 @@ def start_scrape(req: ScrapeRequest, background_tasks: BackgroundTasks,
         category=req.category,
         country=req.country,
         status="pending",
+        task_payload=json.dumps({'provider':'local','limit':limit}),
     )
     db.add(job)
     db.commit()
@@ -88,10 +141,34 @@ def start_scrape(req: ScrapeRequest, background_tasks: BackgroundTasks,
 
     background_tasks.add_task(
         _run_google_maps_sync,
-        job.id, query, req.city, req.category, req.country, req.max_results,
+        job.id, query, req.city, req.category, req.country,
+        limit,
     )
 
     return {"job_id": job.id, "message": f"Google Maps scrape started for '{query}'"}
+
+
+def recover_jobs():
+    """Recover persisted work on a single-server restart, without starting billed runs."""
+    with SessionLocal() as db:
+        jobs = db.query(ScrapeJob).filter(ScrapeJob.status.in_(['pending','running','paused'])).all()
+        for job in jobs:
+            try:
+                payload=json.loads(job.task_payload or '{}')
+                if payload.get('provider')=='local':
+                    args=(job.id,job.query,job.city,job.category,job.country,payload['limit'])
+                    threading.Thread(target=_run_google_maps_sync,args=args,daemon=True).start()
+                elif payload.get('provider')=='apify':
+                    token,_=apify_maps.credentials()
+                    threading.Thread(target=apify_maps.collect,args=(job.id,token,payload['run_id'],payload['limit']),daemon=True).start()
+                else:
+                    job.status='failed'
+                    job.error_message='Server restarted; this older job has no saved task parameters. Start a new search.'
+                    job.completed_at=datetime.datetime.utcnow()
+            except Exception:
+                job.status='failed'
+                job.error_message='Could not recover job. Check provider configuration and restart the search.'
+        db.commit()
 
 
 # ── Platform scrapers (Upwork, Freelancer, LinkedIn, Fiverr) ─
@@ -165,7 +242,7 @@ def get_job_status(job_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/jobs")
-def list_jobs(db: Session = Depends(get_db), limit: int = 20):
+def list_jobs(db: Session = Depends(get_db), limit: int = 200):
     jobs = (
         db.query(ScrapeJob)
         .order_by(ScrapeJob.created_at.desc())
@@ -173,6 +250,97 @@ def list_jobs(db: Session = Depends(get_db), limit: int = 20):
         .all()
     )
     return [_job_to_dict(j) for j in jobs]
+
+
+def _get_job_or_404(job_id: int, db: Session) -> ScrapeJob:
+    job = db.query(ScrapeJob).filter(ScrapeJob.id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=404, detail="Scrape job not found")
+    return job
+
+
+@router.post("/{job_id}/pause")
+def pause_job(job_id: int, db: Session = Depends(get_db)):
+    job = _get_job_or_404(job_id, db)
+    if job.query.startswith("[Apify "):
+        raise HTTPException(409, "Apify runs can be cancelled but cannot be paused.")
+    if job.status != "running":
+        raise HTTPException(status_code=409, detail="Only running jobs can be paused")
+    job.status = "paused"
+    db.commit()
+    return _job_to_dict(job)
+
+
+@router.post("/{job_id}/resume")
+def resume_job(job_id: int, db: Session = Depends(get_db)):
+    job = _get_job_or_404(job_id, db)
+    if job.status != "paused":
+        raise HTTPException(status_code=409, detail="Only paused jobs can be resumed")
+    job.status = "running"
+    db.commit()
+    return _job_to_dict(job)
+
+
+@router.post("/{job_id}/cancel")
+def cancel_job(job_id: int, db: Session = Depends(get_db)):
+    job = _get_job_or_404(job_id, db)
+    if job.status in {"completed", "failed", "cancelled"}:
+        raise HTTPException(status_code=409, detail="Job is already finished")
+    job.status = "cancelled"
+    job.completed_at = datetime.datetime.utcnow()
+    db.commit()
+    return _job_to_dict(job)
+
+
+@router.delete("/{job_id}")
+def delete_job(job_id: int, db: Session = Depends(get_db)):
+    job = _get_job_or_404(job_id, db)
+    if job.status in {"running", "paused", "pending"}:
+        raise HTTPException(status_code=409, detail="Cancel the job before deleting it")
+    db.query(Lead).filter(Lead.scrape_job_id == job_id).delete(synchronize_session=False)
+    db.delete(job)
+    db.commit()
+    return {"message": f"Job {job_id} and its assigned leads were deleted"}
+
+
+@router.get("/{job_id}/export")
+def export_job(job_id: int, db: Session = Depends(get_db)):
+    job = _get_job_or_404(job_id, db)
+    leads = (db.query(Lead).filter(Lead.scrape_job_id == job_id)
+             .order_by(Lead.created_at.asc(), Lead.id.asc()).all())
+    headers = [
+        "Company Name", "Company Website", "Business Email", "Business Phone",
+        "Decision-maker Name", "Decision-maker Job Title", "Decision-maker Email",
+        "Decision-maker Phone", "Caller Name", "Remarks", "LinkedIn Profile", "Note",
+        "Hiring Status (Hiring / Not Hiring / Unknown)", "Column 13", "Column 14",
+    ]
+    stream = io.StringIO()
+    writer = csv.DictWriter(stream, fieldnames=headers)
+    writer.writeheader()
+    for lead in leads:
+        note = f"{job.category or 'Lead'}; {job.city or ''}, {job.country or ''}; source: {lead.source or 'unknown'}"
+        if lead.maps_url:
+            note += f"; Maps URL: {lead.maps_url}"
+        writer.writerow({
+            "Company Name": lead.business_name or "",
+            "Company Website": lead.website or "",
+            "Business Email": lead.email or "",
+            "Business Phone": lead.phone or "",
+            "Decision-maker Name": lead.decision_maker_name or "",
+            "Decision-maker Job Title": lead.decision_maker_title or "",
+            "Decision-maker Email": lead.decision_maker_email or "",
+            "Decision-maker Phone": lead.decision_maker_phone or "",
+            "Caller Name": "",
+            "Remarks": "",
+            "LinkedIn Profile": lead.linkedin_profile or "",
+            "Note": note,
+            "Hiring Status (Hiring / Not Hiring / Unknown)": lead.hiring_status or "Unknown",
+            "Column 13": "",
+            "Column 14": "",
+        })
+    filename = f"leadgen_job_{job_id}.csv"
+    return StreamingResponse(iter([stream.getvalue()]), media_type="text/csv",
+                             headers={"Content-Disposition": f"attachment; filename={filename}"})
 
 
 @router.get("/targets")

@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LeadGen AI — Smart Outreach Automation</title>
+  <meta name="description" content="AI-powered lead generation and outreach automation system for Dubai real estate and Montreal restaurants." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- Lucide Icons — clean 2D line icons -->
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<!-- ── Sidebar ─────────────────────────────────────────── -->
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-logo">
+    <div class="logo-icon">
+      <i data-lucide="zap"></i>
+    </div>
+    <div>
+      <div class="logo-title">LeadGen AI</div>
+      <div class="logo-sub">Outreach Automation</div>
+    </div>
+  </div>
+
+  <nav class="sidebar-nav">
+    <a href="#" class="nav-item active" data-view="dashboard" id="nav-dashboard">
+      <span class="nav-icon"><i data-lucide="layout-dashboard"></i></span>
+      <span>Dashboard</span>
+    </a>
+    <a href="#" class="nav-item" data-view="leads" id="nav-leads">
+      <span class="nav-icon"><i data-lucide="users"></i></span>
+      <span>Leads</span>
+      <span class="nav-badge" id="badge-leads">0</span>
+    </a>
+    <a href="#" class="nav-item" data-view="scraper" id="nav-scraper">
+      <span class="nav-icon"><i data-lucide="scan-search"></i></span>
+      <span>Scraper</span>
+    </a>
+    <a href="#" class="nav-item" data-view="outreach" id="nav-outreach">
+      <span class="nav-icon"><i data-lucide="send"></i></span>
+      <span>Outreach</span>
+    </a>
+    <a href="#" class="nav-item" data-view="inbox" id="nav-inbox">
+      <span class="nav-icon"><i data-lucide="inbox"></i></span>
+      <span>Inbox</span>
+      <span class="nav-badge" id="badge-inbox" style="background:var(--cyan);display:none;">0</span>
+    </a>
+    <a href="#" class="nav-item" data-view="analytics" id="nav-analytics">
+      <span class="nav-icon"><i data-lucide="bar-chart-2"></i></span>
+      <span>Analytics</span>
+    </a>
+    <a href="#" class="nav-item" data-view="api-docs" id="nav-api-docs">
+      <span class="nav-icon"><i data-lucide="book-open"></i></span>
+      <span>API Docs</span>
+    </a>
+    <a href="#" class="nav-item" data-view="settings" id="nav-settings">
+      <span class="nav-icon"><i data-lucide="settings"></i></span>
+      <span>Settings</span>
+    </a>
+  </nav>
+
+  <div class="sidebar-footer">
+    <div class="connection-status" id="connection-status">
+      <span class="status-dot online"></span>
+      <span>API Connected</span>
+    </div>
+    <a href="/docs" target="_blank" class="api-docs-link">
+      <i data-lucide="book-open"></i> API Docs
+    </a>
+  </div>
+</aside>
+
+<!-- ── Main Content ─────────────────────────────────────── -->
+<main class="main-content">
+
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <h1 class="page-title" id="page-title">Dashboard</h1>
+      <span class="page-sub" id="page-sub">Overview of your lead pipeline</span>
+    </div>
+    <div class="topbar-right">
+      <div class="email-quota" id="email-quota">
+        <span class="quota-icon"><i data-lucide="mail"></i></span>
+        <span id="quota-text">0 / 50 emails today</span>
+        <div class="quota-bar"><div class="quota-fill" id="quota-fill"></div></div>
+      </div>
+      <button class="btn btn-primary" id="quick-scrape-btn" onclick="showView('scraper')">
+        <i data-lucide="plus"></i> New Scrape
+      </button>
+    </div>
+  </header>
+
+  <!-- ── DASHBOARD VIEW ────────────────────────────── -->
+  <section class="view active" id="view-dashboard">
+
+    <!-- Stat Cards -->
+    <div class="stats-grid">
+      <div class="stat-card" data-color="purple">
+        <div class="stat-icon"><i data-lucide="users"></i></div>
+        <div class="stat-content">
+          <div class="stat-value" id="stat-total">—</div>
+          <div class="stat-label">Total Leads</div>
+        </div>
+        <div class="stat-sparkline"></div>
+      </div>
+      <div class="stat-card" data-color="cyan">
+        <div class="stat-icon"><i data-lucide="flame"></i></div>
+        <div class="stat-content">
+          <div class="stat-value" id="stat-hot">—</div>
+          <div class="stat-label">Hot Leads (7+)</div>
+        </div>
+      </div>
+      <div class="stat-card" data-color="green">
+        <div class="stat-icon"><i data-lucide="mail-check"></i></div>
+        <div class="stat-content">
+          <div class="stat-value" id="stat-contacted">—</div>
+          <div class="stat-label">Contacted</div>
+        </div>
+      </div>
+      <div class="stat-card" data-color="pink">
+        <div class="stat-icon"><i data-lucide="message-circle"></i></div>
+        <div class="stat-content">
+          <div class="stat-value" id="stat-replied">—</div>
+          <div class="stat-label">Replied</div>
+        </div>
+      </div>
+      <div class="stat-card" data-color="amber">
+        <div class="stat-icon"><i data-lucide="target"></i></div>
+        <div class="stat-content">
+          <div class="stat-value" id="stat-conversion">—</div>
+          <div class="stat-label">Conversion Rate</div>
+        </div>
+      </div>
+      <div class="stat-card" data-color="blue">
+        <div class="stat-icon"><i data-lucide="circle-check"></i></div>
+        <div class="stat-content">
+          <div class="stat-value" id="stat-closed">—</div>
+          <div class="stat-label">Closed</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Two-column lower section -->
+    <div class="dash-grid">
+      <!-- Top Leads -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">
+            <i data-lucide="flame"></i> Top Leads by Score
+          </h2>
+          <button class="btn btn-sm" onclick="showView('leads')">View All</button>
+        </div>
+        <div class="top-leads-list" id="top-leads-list">
+          <div class="empty-state">Loading...</div>
+        </div>
+      </div>
+
+      <!-- Recent Activity -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">
+            <i data-lucide="clock"></i> Recent Leads
+          </h2>
+        </div>
+        <div class="recent-leads-list" id="recent-leads-list">
+          <div class="empty-state">Loading...</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pipeline status bars -->
+    <div class="card" style="margin-top:1.5rem">
+      <div class="card-header">
+        <h2 class="card-title">
+          <i data-lucide="bar-chart-3"></i> Pipeline Status
+        </h2>
+      </div>
+      <div class="pipeline-bars" id="pipeline-bars">
+        <div class="empty-state">Loading...</div>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- ── LEADS VIEW ─────────────────────────────────── -->
+  <section class="view" id="view-leads">
+
+    <!-- Filters Bar -->
+    <div class="filters-bar">
+      <div class="search-wrap">
+        <span class="search-icon"><i data-lucide="search"></i></span>
+        <input type="text" id="lead-search" class="search-input" placeholder="Search business name, email, address..." />
+      </div>
+      <select class="filter-select" id="filter-status">
+        <option value="">All Statuses</option>
+        <option value="new">New</option>
+        <option value="analyzed">Analyzed</option>
+        <option value="message_ready">Message Ready</option>
+        <option value="contacted">Contacted</option>
+        <option value="replied">Replied</option>
+        <option value="interested">Interested</option>
+        <option value="closed">Closed</option>
+      </select>
+      <select class="filter-select" id="filter-city">
+        <option value="">All Cities</option>
+        <option value="Dubai">Dubai</option>
+        <option value="Montreal">Montreal</option>
+      </select>
+      <select class="filter-select" id="filter-source">
+        <option value="">All Platforms</option>
+        <option value="google_maps">Google Maps</option>
+        <option value="upwork">Upwork</option>
+        <option value="freelancer">Freelancer</option>
+        <option value="linkedin">LinkedIn</option>
+        <option value="fiverr">Fiverr</option>
+      </select>
+      <select class="filter-select" id="filter-hiring">
+        <option value="">Hiring: Any</option><option value="Hiring">Hiring</option>
+        <option value="Not Hiring">Not Hiring</option><option value="Unknown">Unknown</option>
+      </select>
+      <select class="filter-select" id="filter-contact-type">
+        <option value="">Contact: Any</option><option value="Direct">Direct</option>
+        <option value="Agency fallback">Agency fallback</option><option value="Needs verification">Needs verification</option>
+      </select>
+      <select class="filter-select" id="filter-score">
+        <option value="">Any Score</option>
+        <option value="7">Hot (7+)</option>
+        <option value="5">Warm (5+)</option>
+        <option value="3">Cool (3+)</option>
+      </select>
+      <button class="btn btn-primary" onclick="loadLeads(1)">
+        <i data-lucide="filter"></i> Filter
+      </button>
+    </div>
+
+    <!-- Leads Table -->
+    <div class="card table-card">
+      <div class="card-header">
+        <h2 class="card-title">All Leads <span class="count-badge" id="leads-count">0</span></h2>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-sm btn-primary" onclick="exportLeadsCSV()"><i data-lucide="download"></i> Export CSV</button>
+        <div class="bulk-actions" id="bulk-actions" style="display:none; gap: 8px;">
+          <button class="btn btn-sm" onclick="bulkAnalyze()">
+            <i data-lucide="cpu"></i> Analyze Selected
+          </button>
+          <button class="btn btn-sm" onclick="bulkGenerate()">
+            <i data-lucide="pencil-line"></i> Generate Messages
+          </button>
+          <button class="btn btn-sm btn-primary" onclick="bulkSendEmails()" style="background:var(--primary);border-color:var(--primary);display:flex;align-items:center;gap:4px;">
+            <i data-lucide="send" style="width:12px;height:12px;"></i> Send Emails
+          </button>
+          <button class="btn btn-sm btn-outline" onclick="bulkDelete()" style="color:var(--red); border-color:rgba(239, 68, 68, 0.2);">
+            <i data-lucide="trash-2"></i> Delete Selected
+          </button>
+        </div>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="leads-table" id="leads-table">
+          <thead>
+            <tr>
+              <th><input type="checkbox" id="select-all" /></th>
+              <th>Business</th>
+              <th>City</th>
+              <th>Category</th>
+              <th>Email</th>
+              <th>Decision-maker / Quality</th>
+              <th>Score</th>
+              <th>Rating</th>
+              <th>Website</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="leads-tbody">
+            <tr><td colspan="11" class="empty-state">Loading leads...</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="pagination" id="leads-pagination"></div>
+    </div>
+  </section>
+
+  <!-- ── SCRAPER VIEW ───────────────────────────────── -->
+  <section class="view" id="view-scraper">
+
+    <div class="scraper-grid" style="display:grid;grid-template-columns:1.1fr 1fr;gap:20px;align-items:start;">
+      <!-- Left Pane: Launch Panel Card -->
+      <div class="card scraper-panel" style="margin:0;">
+        <div class="card-header">
+          <h2 class="card-title">
+            <i data-lucide="scan-search"></i> Launch Scraper
+          </h2>
+          <!-- Platform tabs -->
+          <div class="scraper-tabs">
+            <button class="scraper-tab active" id="gm-tab" onclick="showScrapeTab('google_maps')">
+              <i data-lucide="map-pin"></i> Google Maps
+            </button>
+            <button class="scraper-tab" id="platform-tab" onclick="showScrapeTab('platform')">
+              <i data-lucide="briefcase"></i> Platforms
+            </button>
+          </div>
+        </div>
+        <div class="scraper-form" style="padding:20px;">
+          <!-- Google Maps form -->
+          <div id="gm-form">
+            <div class="form-group">
+              <label class="form-label" for="scrape-category">Business Category</label>
+              <input type="text" id="scrape-category" class="form-input" placeholder="e.g. real estate agency, cafe, restaurant" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="scrape-region">Region / State / County</label>
+              <input type="text" id="scrape-region" class="form-input" placeholder="e.g. West Midlands, Greater Manchester" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="scrape-keywords">Search Keywords (Optional)</label>
+              <input type="text" id="scrape-keywords" class="form-input" placeholder="e.g. luxury, boutique, local" />
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 16px;font-size:12px;">
+              <label><input type="checkbox" id="scrape-enrich" checked /> Enrich decision-makers</label>
+              <label><input type="checkbox" id="scrape-hiring" checked /> Detect hiring signals</label>
+              <label><input type="checkbox" id="scrape-social" checked /> Find social links</label>
+              <label><input type="checkbox" id="scrape-firecrawl" /> Use Firecrawl</label>
+              <label><input type="checkbox" id="scrape-browser" checked /> Browser fallback</label>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="scrape-city">City</label>
+              <input type="text" id="scrape-city" class="form-input" placeholder="e.g. Dubai, Montreal" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="scrape-country">Country</label>
+              <input type="text" id="scrape-country" class="form-input" placeholder="e.g. UAE, Canada" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="scrape-max">Max Results</label>
+              <input type="number" id="scrape-max" class="form-input" value="30" min="5" max="100" />
+            </div>
+            <button class="btn btn-primary btn-full" id="scrape-btn" onclick="startScrape()">
+              <i data-lucide="play"></i> Start Scraping
+            </button>
+          </div>
+
+          <!-- Platform form (Upwork / Freelancer / LinkedIn / Fiverr Checkboxes) -->
+          <div id="platform-form" style="display:none">
+            <div class="form-group">
+              <label class="form-label" style="margin-bottom:8px;display:block;">Select Platforms (Check one or more)</label>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                <label style="display:flex;align-items:center;gap:8px;background:rgba(0,0,0,0.15);border:1px solid var(--border);padding:8px 12px;border-radius:6px;cursor:pointer;font-size:12.5px;font-weight:500;margin:0;">
+                  <input type="checkbox" class="scrape-platform-cb" value="upwork" checked style="margin:0;width:14px;height:14px;accent-color:var(--primary);" />
+                  <span>Upwork Jobs</span>
+                </label>
+                <label style="display:flex;align-items:center;gap:8px;background:rgba(0,0,0,0.15);border:1px solid var(--border);padding:8px 12px;border-radius:6px;cursor:pointer;font-size:12.5px;font-weight:500;margin:0;">
+                  <input type="checkbox" class="scrape-platform-cb" value="freelancer" checked style="margin:0;width:14px;height:14px;accent-color:var(--primary);" />
+                  <span>Freelancer Projects</span>
+                </label>
+                <label style="display:flex;align-items:center;gap:8px;background:rgba(0,0,0,0.15);border:1px solid var(--border);padding:8px 12px;border-radius:6px;cursor:pointer;font-size:12.5px;font-weight:500;margin:0;">
+                  <input type="checkbox" class="scrape-platform-cb" value="linkedin" style="margin:0;width:14px;height:14px;accent-color:var(--primary);" />
+                  <span>LinkedIn Pages</span>
+                </label>
+                <label style="display:flex;align-items:center;gap:8px;background:rgba(0,0,0,0.15);border:1px solid var(--border);padding:8px 12px;border-radius:6px;cursor:pointer;font-size:12.5px;font-weight:500;margin:0;">
+                  <input type="checkbox" class="scrape-platform-cb" value="fiverr" style="margin:0;width:14px;height:14px;accent-color:var(--primary);" />
+                  <span>Fiverr Sellers</span>
+                </label>
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="platform-city">Target City</label>
+                <input type="text" id="platform-city" class="form-input" placeholder="e.g. Montreal, Dubai, Remote" value="Remote" />
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="platform-country">Target Country</label>
+                <input type="text" id="platform-country" class="form-input" placeholder="e.g. Canada, UAE, Global" value="Global" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="platform-keyword">Search Keyword</label>
+              <input type="text" id="platform-keyword" class="form-input" placeholder="e.g. web design, SEO, WordPress" />
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="platform-budget">Budget Target</label>
+                <select id="platform-budget" class="form-input filter-select" style="width:100%;">
+                  <option value="any">Any Budget</option>
+                  <option value="low">Low ($50 - $250)</option>
+                  <option value="medium">Medium ($250 - $1000)</option>
+                  <option value="high">High ($1000 - $3000)</option>
+                  <option value="enterprise">Enterprise ($3000+)</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="platform-max">Max Results (Per Platform)</label>
+                <input type="number" id="platform-max" class="form-input" value="30" min="5" max="100" style="margin:0;" />
+              </div>
+            </div>
+            <button class="btn btn-primary btn-full" id="platform-scrape-btn" onclick="startPlatformScrape()">
+              <i data-lucide="play"></i> Start Scraping Platforms
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Pane: Quick Targets & Active Progress Card -->
+      <div style="display:flex;flex-direction:column;gap:20px;">
+        <!-- Quick Targets -->
+        <div class="card" style="margin:0;padding:20px;">
+          <div class="card-header" style="padding:0 0 12px;border-bottom:1px solid var(--border);margin-bottom:12px;">
+            <h2 class="card-title" style="font-size:14px;font-weight:600;">
+              <i data-lucide="zap" style="color:var(--primary);width:16px;height:16px;display:inline-block;vertical-align:middle;margin-right:4px;"></i> Quick Launch Targets
+            </h2>
+          </div>
+          <div class="quick-targets" id="quick-targets" style="max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+
+        <!-- Scraper Status / Active Job Panel -->
+        <div class="card" id="active-job-card" style="margin:0;padding:20px;">
+          <div class="card-header" style="padding:0 0 12px;border-bottom:1px solid var(--border);margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;">
+            <h2 class="card-title" style="font-size:14px;font-weight:600;">
+              <i data-lucide="loader" style="color:var(--cyan);width:16px;height:16px;display:inline-block;vertical-align:middle;margin-right:4px;"></i> Scraper Status
+            </h2>
+            <span class="job-status-badge completed" id="job-status-badge">Idle</span>
+          </div>
+          
+          <!-- Idle view -->
+          <div id="job-idle-view" style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 16px;text-align:center;color:var(--text-3);gap:8px;">
+            <i data-lucide="scan" style="width:28px;height:28px;opacity:0.3;"></i>
+            <span style="font-size:12px;">No active scraper job running.<br>Select a target or configure a search to start.</span>
+          </div>
+
+          <!-- Active details -->
+          <div id="job-active-view" style="display:none;flex-direction:column;">
+            <div class="job-details" id="job-details" style="font-size:12.5px;color:var(--text-2);margin-bottom:12px;"></div>
+            <div class="progress-section">
+              <div class="progress-label" style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
+                <span id="progress-text" style="color:var(--text-3);">Scraping...</span>
+                <span id="progress-pct" style="font-weight:600;color:var(--primary);">0%</span>
+              </div>
+              <div class="progress-bar-track" style="width:100%;height:6px;background:rgba(255,255,255,0.05);border-radius:3px;overflow:hidden;margin-bottom:10px;">
+                <div class="progress-bar-fill" id="progress-bar" style="width:0%;height:100%;background:linear-gradient(90deg,var(--primary),var(--cyan));transition:width 0.3s ease;"></div>
+              </div>
+              <div class="progress-stats" style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-3);">
+                <span>Found: <strong id="job-found" style="color:var(--text)">0</strong> new leads</span>
+                <span>Scanned: <strong id="job-scanned" style="color:var(--text)">0</strong> pages</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Job History -->
+    <div class="card" style="margin-top:1.5rem">
+      <div class="card-header">
+        <h2 class="card-title">
+          <i data-lucide="clipboard-list"></i> Job History
+        </h2>
+        <button class="btn btn-sm" onclick="loadJobs()">
+          <i data-lucide="refresh-cw"></i> Refresh
+        </button>
+      </div>
+      <div class="table-wrap">
+        <table class="leads-table" id="jobs-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Query</th>
+              <th>Status</th>
+              <th>Found</th>
+              <th>Progress</th>
+              <th>Started</th>
+            </tr>
+          </thead>
+          <tbody id="jobs-tbody">
+            <tr><td colspan="6" class="empty-state">No jobs yet</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── OUTREACH VIEW ──────────────────────────────── -->
+  <section class="view" id="view-outreach">
+
+    <!-- Stats Row -->
+    <div class="outreach-stats" id="outreach-stats-row">
+      <div class="mini-stat">
+        <div class="mini-stat-value" id="out-sent">—</div>
+        <div class="mini-stat-label">Total Sent</div>
+      </div>
+      <div class="mini-stat">
+        <div class="mini-stat-value" id="out-today">—</div>
+        <div class="mini-stat-label">Sent Today</div>
+      </div>
+      <div class="mini-stat">
+        <div class="mini-stat-value" id="out-replies">—</div>
+        <div class="mini-stat-label">Replies</div>
+      </div>
+      <div class="mini-stat">
+        <div class="mini-stat-value" id="out-interested">—</div>
+        <div class="mini-stat-label">Interested</div>
+      </div>
+    </div>
+
+    <!-- Ready to Contact -->
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">
+          <i data-lucide="inbox"></i> Ready to Contact
+          <span class="count-badge" id="ready-count">0</span>
+        </h2>
+        <p class="card-sub">Leads with generated messages — review and send</p>
+      </div>
+      <div class="outreach-list" id="outreach-list">
+        <div class="empty-state">Loading...</div>
+      </div>
+    </div>
+
+    <!-- Follow-up Queue -->
+    <div class="card" style="margin-top:1.5rem">
+      <div class="card-header">
+        <h2 class="card-title">
+          <i data-lucide="repeat-2"></i> Follow-up Queue
+        </h2>
+        <p class="card-sub">Auto-scheduled follow-ups (handled by scheduler)</p>
+      </div>
+      <div class="outreach-list" id="followup-list">
+        <div class="empty-state">No follow-ups pending</div>
+      </div>
+    </div>
+
+    <!-- Recent Outreach Logs -->
+    <div class="card" style="margin-top:1.5rem">
+      <div class="card-header">
+        <h2 class="card-title">
+          <i data-lucide="list"></i> Outreach Log
+        </h2>
+      </div>
+      <div class="table-wrap">
+        <table class="leads-table">
+          <thead>
+            <tr>
+              <th>Business</th>
+              <th>Type</th>
+              <th>Subject</th>
+              <th>Follow-up #</th>
+              <th>Sent At</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="outreach-log-tbody">
+            <tr><td colspan="6" class="empty-state">No outreach sent yet</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── ANALYTICS VIEW ────────────────────────────── -->
+  <section class="view" id="view-analytics">
+    <div class="analytics-grid">
+      <!-- Score Distribution -->
+      <div class="card chart-card">
+        <div class="card-header">
+          <h2 class="card-title">
+            <i data-lucide="target"></i> Score Distribution
+          </h2>
+        </div>
+        <canvas id="chart-score" height="250"></canvas>
+      </div>
+      <!-- Status Breakdown -->
+      <div class="card chart-card">
+        <div class="card-header">
+          <h2 class="card-title">
+            <i data-lucide="bar-chart-2"></i> Pipeline Breakdown
+          </h2>
+        </div>
+        <canvas id="chart-status" height="250"></canvas>
+      </div>
+      <!-- By City -->
+      <div class="card chart-card">
+        <div class="card-header">
+          <h2 class="card-title">
+            <i data-lucide="globe"></i> Leads by City
+          </h2>
+        </div>
+        <canvas id="chart-city" height="250"></canvas>
+      </div>
+      <!-- Outreach Rate -->
+      <div class="card chart-card">
+        <div class="card-header">
+          <h2 class="card-title">
+            <i data-lucide="mail"></i> Outreach Funnel
+          </h2>
+        </div>
+        <canvas id="chart-funnel" height="250"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── API DOCS VIEW ────────────────────────────── -->
+  <section class="view" id="view-api-docs">
+    <div class="card" style="padding:24px;">
+      <div style="margin-bottom:24px;">
+        <h2 style="font-size:20px;font-weight:700;color:var(--text);margin-bottom:8px;display:flex;align-items:center;">
+          <i data-lucide="terminal" style="width:20px;height:20px;display:inline-block;vertical-align:middle;margin-right:8px;color:var(--primary);"></i>
+          Interactive REST API Reference Documentation
+        </h2>
+        <p style="font-size:13px;color:var(--text-3);line-height:1.5;">
+          LeadGen AI provides a powerful, modular REST API. Below are the key endpoints available for managing leads, triggering scraping jobs, starting AI analysis, and tracking email outreach.
+        </p>
+      </div>
+
+      <div class="api-docs-container" style="display:flex;flex-direction:column;gap:1.5rem;">
+        
+        <!-- API Endpoint Section: Leads -->
+        <div class="api-section" style="border-bottom:1px solid var(--border);padding-bottom:1.5rem;">
+          <h3 style="font-size:15px;font-weight:600;color:var(--primary);margin-bottom:12px;display:flex;align-items:center;gap:6px;">
+            <i data-lucide="users" style="width:16px;height:16px;"></i> Leads Management API
+          </h3>
+          
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <!-- GET /api/leads -->
+            <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:12px;">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+                <span style="font-size:10px;font-weight:700;color:#06b6d4;background:rgba(6, 182, 212, 0.1);padding:4px 8px;border-radius:4px;text-transform:uppercase;">GET</span>
+                <code style="font-family:monospace;font-size:13px;font-weight:600;color:var(--text)">/api/leads</code>
+                <span style="font-size:12px;color:var(--text-3)">— List and filter collected leads</span>
+              </div>
+              <div style="font-size:12px;color:var(--text-2);margin-bottom:6px;">Query Parameters: <code>status</code>, <code>city</code>, <code>category</code>, <code>source</code>, <code>min_score</code>, <code>search</code>, <code>page</code>, <code>page_size</code>.</div>
+            </div>
+
+            <!-- GET /api/leads/{id} -->
+            <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:12px;">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+                <span style="font-size:10px;font-weight:700;color:#06b6d4;background:rgba(6, 182, 212, 0.1);padding:4px 8px;border-radius:4px;text-transform:uppercase;">GET</span>
+                <code style="font-family:monospace;font-size:13px;font-weight:600;color:var(--text)">/api/leads/{id}</code>
+                <span style="font-size:12px;color:var(--text-3)">— Fetch details & outreach history for a lead</span>
+              </div>
+            </div>
+
+            <!-- PATCH /api/leads/{id} -->
+            <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:12px;">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+                <span style="font-size:10px;font-weight:700;color:#a855f7;background:rgba(168, 85, 247, 0.1);padding:4px 8px;border-radius:4px;text-transform:uppercase;">PATCH</span>
+                <code style="font-family:monospace;font-size:13px;font-weight:600;color:var(--text)">/api/leads/{id}</code>
+                <span style="font-size:12px;color:var(--text-3)">— Update status, email, or notes</span>
+              </div>
+              <div style="font-size:12px;color:var(--text-2);margin-top:6px;">Payload example:
+                <pre style="background:rgba(0,0,0,0.2);padding:8px;border-radius:6px;font-family:monospace;font-size:11px;color:var(--text-2);margin-top:4px;overflow-x:auto;">{
+  "status": "interested",
+  "email": "contact@business.com",
+  "notes": "Spoke on the phone, requested proposal."
+}</pre>
+              </div>
+            </div>
+
+            <!-- DELETE /api/leads/{id} -->
+            <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:12px;">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+                <span style="font-size:10px;font-weight:700;color:var(--red);background:rgba(239, 68, 68, 0.1);padding:4px 8px;border-radius:4px;text-transform:uppercase;">DELETE</span>
+                <code style="font-family:monospace;font-size:13px;font-weight:600;color:var(--text)">/api/leads/{id}</code>
+                <span style="font-size:12px;color:var(--text-3)">— Permanently delete a lead</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- API Endpoint Section: AI Analysis -->
+        <div class="api-section" style="border-bottom:1px solid var(--border);padding-bottom:1.5rem;">
+          <h3 style="font-size:15px;font-weight:600;color:var(--primary);margin-bottom:12px;display:flex;align-items:center;gap:6px;">
+            <i data-lucide="cpu" style="width:16px;height:16px;"></i> AI Intelligence API
+          </h3>
+          
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <!-- POST /api/leads/{id}/analyze -->
+            <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:12px;">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+                <span style="font-size:10px;font-weight:700;color:#10b981;background:rgba(16, 185, 129, 0.1);padding:4px 8px;border-radius:4px;text-transform:uppercase;">POST</span>
+                <code style="font-family:monospace;font-size:13px;font-weight:600;color:var(--text)">/api/leads/{id}/analyze</code>
+                <span style="font-size:12px;color:var(--text-3)">— Triggers background website checks, custom scoring, and Gemini AI analysis</span>
+              </div>
+            </div>
+
+            <!-- POST /api/leads/{id}/generate-messages -->
+            <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:12px;">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+                <span style="font-size:10px;font-weight:700;color:#10b981;background:rgba(16, 185, 129, 0.1);padding:4px 8px;border-radius:4px;text-transform:uppercase;">POST</span>
+                <code style="font-family:monospace;font-size:13px;font-weight:600;color:var(--text)">/api/leads/{id}/generate-messages</code>
+                <span style="font-size:12px;color:var(--text-3)">— Generates custom outreach pitches, WhatsApp messages, and multi-step follow-ups using Gemini</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- API Endpoint Section: Scraper -->
+        <div class="api-section" style="border-bottom:1px solid var(--border);padding-bottom:1.5rem;">
+          <h3 style="font-size:15px;font-weight:600;color:var(--primary);margin-bottom:12px;display:flex;align-items:center;gap:6px;">
+            <i data-lucide="scan-search" style="width:16px;height:16px;"></i> Scraper Engines API
+          </h3>
+          
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <!-- POST /api/scrape/google-maps -->
+            <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:12px;">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+                <span style="font-size:10px;font-weight:700;color:#10b981;background:rgba(16, 185, 129, 0.1);padding:4px 8px;border-radius:4px;text-transform:uppercase;">POST</span>
+                <code style="font-family:monospace;font-size:13px;font-weight:600;color:var(--text)">/api/scrape/google-maps</code>
+                <span style="font-size:12px;color:var(--text-3)">— Start Google Maps local crawler (extracts ratings, SSL, emails, speed metrics)</span>
+              </div>
+            </div>
+
+            <!-- POST /api/scrape/upwork -->
+            <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:12px;">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+                <span style="font-size:10px;font-weight:700;color:#10b981;background:rgba(16, 185, 129, 0.1);padding:4px 8px;border-radius:4px;text-transform:uppercase;">POST</span>
+                <code style="font-family:monospace;font-size:13px;font-weight:600;color:var(--text)">/api/scrape/upwork</code>
+                <span style="font-size:12px;color:var(--text-3)">— Trigger Upwork job scraper based on keywords & budgets</span>
+              </div>
+            </div>
+
+            <!-- Other Platforms -->
+            <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:12px;">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+                <span style="font-size:10px;font-weight:700;color:#10b981;background:rgba(16, 185, 129, 0.1);padding:4px 8px;border-radius:4px;text-transform:uppercase;">POST</span>
+                <code style="font-family:monospace;font-size:13px;font-weight:600;color:var(--text)">/api/scrape/[freelancer | linkedin | fiverr]</code>
+                <span style="font-size:12px;color:var(--text-3)">— Triggers Freelancer projects, LinkedIn company pages, or Fiverr demand scrapers</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- API Endpoint Section: Outreach Tracking -->
+        <div class="api-section">
+          <h3 style="font-size:15px;font-weight:600;color:var(--primary);margin-bottom:12px;display:flex;align-items:center;gap:6px;">
+            <i data-lucide="send" style="width:16px;height:16px;"></i> Outreach & Tracking API
+          </h3>
+          
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <!-- POST /api/outreach/send -->
+            <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:12px;">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+                <span style="font-size:10px;font-weight:700;color:#10b981;background:rgba(16, 185, 129, 0.1);padding:4px 8px;border-radius:4px;text-transform:uppercase;">POST</span>
+                <code style="font-family:monospace;font-size:13px;font-weight:600;color:var(--text)">/api/outreach/send</code>
+                <span style="font-size:12px;color:var(--text-3)">— Delivers email, registers open pixel, and generates uuid redirect urls</span>
+              </div>
+            </div>
+
+            <!-- GET /api/track/open/{tracking_id} -->
+            <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:12px;">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+                <span style="font-size:10px;font-weight:700;color:#06b6d4;background:rgba(6, 182, 212, 0.1);padding:4px 8px;border-radius:4px;text-transform:uppercase;">GET</span>
+                <code style="font-family:monospace;font-size:13px;font-weight:600;color:var(--text)">/api/track/open/{tracking_id}</code>
+                <span style="font-size:12px;color:var(--text-3)">— Serves 1x1 tracking pixel and increments open_count</span>
+              </div>
+            </div>
+
+            <!-- GET /api/track/click/{tracking_id} -->
+            <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:12px;">
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+                <span style="font-size:10px;font-weight:700;color:#06b6d4;background:rgba(6, 182, 212, 0.1);padding:4px 8px;border-radius:4px;text-transform:uppercase;">GET</span>
+                <code style="font-family:monospace;font-size:13px;font-weight:600;color:var(--text)">/api/track/click/{tracking_id}?url=...</code>
+                <span style="font-size:12px;color:var(--text-3)">— Logs link clicks and redirects lead securely to encoded destination url</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ── INBOX VIEW (CRM Split-pane) ──────────────── -->
+  <section class="view" id="view-inbox">
+    <div style="display:grid;grid-template-columns:320px 1fr;height:calc(100vh - 120px);background:var(--card-bg);border:1px solid var(--border);border-radius:12px;overflow:hidden;">
+      
+      <!-- Left pane: conversations list -->
+      <div style="border-right:1px solid var(--border);display:flex;flex-direction:column;background:rgba(255,255,255,0.01);">
+        <div style="padding:16px;border-bottom:1px solid var(--border);display:flex;justify-content:between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h3 style="font-size:14px;font-weight:600;color:var(--text);display:flex;align-items:center;gap:6px;margin:0;">
+            <i data-lucide="message-square" style="width:16px;height:16px;color:var(--primary);"></i> Active Threads
+          </h3>
+          <button class="btn btn-sm btn-secondary" id="sync-inbox-btn" onclick="syncInbox()" style="padding:4px 8px;font-size:11px;">
+            <i data-lucide="refresh-cw" style="width:12px;height:12px;margin-right:2px;vertical-align:middle;"></i> Sync
+          </button>
+        </div>
+        
+        <!-- Search conversations -->
+        <div style="padding:10px 16px;border-bottom:1px solid var(--border);">
+          <input type="text" id="inbox-search" oninput="filterInbox()" placeholder="Search conversation..." style="width:100%;padding:6px 10px;font-size:12px;background:rgba(0,0,0,0.2);border:1px solid var(--border);border-radius:6px;color:var(--text);" />
+        </div>
+
+        <!-- scrollable list -->
+        <div id="inbox-conversations-list" style="flex:1;overflow-y:auto;display:flex;flex-direction:column;">
+          <div class="empty-state" style="padding:32px 16px;">Loading conversations...</div>
+        </div>
+      </div>
+
+      <!-- Right pane: chat thread -->
+      <div id="inbox-thread-container" style="display:flex;flex-direction:column;background:rgba(0,0,0,0.15);">
+        <!-- Active conversation header -->
+        <div id="inbox-thread-header" style="padding:16px;border-bottom:1px solid var(--border);display:flex;justify-content:between;align-items:center;background:var(--card-bg);">
+          <div id="inbox-lead-details">
+            <div style="font-size:14px;font-weight:600;color:var(--text);">Select a conversation</div>
+            <div style="font-size:11px;color:var(--text-3);">Choose a lead from the left pane to view history.</div>
+          </div>
+          <div id="inbox-lead-status"></div>
+        </div>
+
+        <!-- Chat bubble body -->
+        <div id="inbox-thread-body" style="flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:16px;">
+          <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--text-3);gap:12px;">
+            <i data-lucide="mail-open" style="width:36px;height:36px;opacity:0.3;"></i>
+            <span style="font-size:12px;">Select a thread to view the full dialogue history</span>
+          </div>
+        </div>
+
+        <!-- Chat editor footer -->
+        <div id="inbox-thread-footer" style="padding:16px;border-top:1px solid var(--border);background:var(--card-bg);display:none;flex-direction:column;gap:8px;">
+          <div style="display:flex;gap:8px;">
+            <input type="text" id="inbox-reply-subject" placeholder="Subject (e.g. Re: WordPress rebuild)" style="flex:1;padding:8px 12px;font-size:12px;background:rgba(0,0,0,0.2);border:1px solid var(--border);border-radius:6px;color:var(--text);" />
+          </div>
+          <div style="display:flex;gap:8px;align-items:end;">
+            <textarea id="inbox-reply-body" rows="3" placeholder="Type your reply here..." style="flex:1;padding:8px 12px;font-size:13px;background:rgba(0,0,0,0.2);border:1px solid var(--border);border-radius:6px;color:var(--text);resize:none;font-family:inherit;line-height:1.5;"></textarea>
+            <button class="btn btn-primary" onclick="sendInboxReply()" style="padding:10px 16px;height:38px;display:flex;align-items:center;gap:6px;">
+              <i data-lucide="send" style="width:14px;height:14px;"></i> Send
+            </button>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ── SETTINGS VIEW (SMTP & IMAP Setup) ─────────── -->
+  <section class="view" id="view-settings">
+    <div style="max-width:800px;display:flex;flex-direction:column;gap:1.5rem;">
+      
+      <!-- Connection Panel -->
+      <div class="card" style="padding:24px;">
+        <div style="border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:20px;">
+          <h2 style="font-size:16px;font-weight:600;color:var(--text);margin:0;display:flex;align-items:center;gap:8px;">
+            <i data-lucide="mail" style="width:18px;height:18px;color:var(--primary);"></i> SMTP Server Configuration
+          </h2>
+          <p style="font-size:12px;color:var(--text-3);margin-top:4px;">Configure your sender server. If using Gmail, enter your email and a 16-character Google App Password.</p>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;">
+          <div class="form-group" style="margin:0;">
+            <label class="form-label">SMTP Host</label>
+            <input type="text" id="sett-smtp-host" class="form-input" placeholder="e.g. smtp.gmail.com" />
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label class="form-label">SMTP Port</label>
+            <input type="text" id="sett-smtp-port" class="form-input" placeholder="e.g. 465 (SSL) or 587 (STARTTLS)" />
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;">
+          <div class="form-group" style="margin:0;">
+            <label class="form-label">Encryption Protocol</label>
+            <select id="sett-smtp-enc" class="form-input filter-select" style="width:100%;">
+              <option value="ssl">SSL / TLS (Port 465 recommended)</option>
+              <option value="starttls">STARTTLS / Secure (Port 587 recommended)</option>
+              <option value="none">None / Plaintext</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label class="form-label">Sender Display Name</label>
+            <input type="text" id="sett-smtp-name" class="form-input" placeholder="e.g. John from Apex Web" />
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px;">
+          <div class="form-group" style="margin:0;">
+            <label class="form-label">SMTP Username (Email)</label>
+            <input type="email" id="sett-smtp-user" class="form-input" placeholder="e.g. username@gmail.com" />
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label class="form-label">SMTP Password</label>
+            <input type="password" id="sett-smtp-pass" class="form-input" placeholder="e.g. app password" />
+          </div>
+        </div>
+      </div>
+
+      <!-- IMAP Server Sync Panel -->
+      <div class="card" style="padding:24px;">
+        <div style="border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:20px;">
+          <h2 style="font-size:16px;font-weight:600;color:var(--text);margin:0;display:flex;align-items:center;gap:8px;">
+            <i data-lucide="inbox" style="width:18px;height:18px;color:var(--primary);"></i> IMAP Reply Sync Server Configuration
+          </h2>
+          <p style="font-size:12px;color:var(--text-3);margin-top:4px;">Configure the IMAP server so the system can crawl incoming replies from leads automatically.</p>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px;">
+          <div class="form-group" style="margin:0;">
+            <label class="form-label">IMAP Host</label>
+            <input type="text" id="sett-imap-host" class="form-input" placeholder="e.g. imap.gmail.com" />
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label class="form-label">IMAP Port</label>
+            <input type="text" id="sett-imap-port" class="form-input" placeholder="e.g. 993" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Gemini AI Configuration Panel -->
+      <div class="card" style="padding:24px;">
+        <div style="border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:20px;">
+          <h2 style="font-size:16px;font-weight:600;color:var(--text);margin:0;display:flex;align-items:center;gap:8px;">
+            <i data-lucide="cpu" style="width:18px;height:18px;color:var(--primary);"></i> Gemini AI Configuration
+          </h2>
+          <p style="font-size:12px;color:var(--text-3);margin-top:4px;">Configure your Gemini API key to customize AI analysis and email outreach generation.</p>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr;gap:16px;margin-bottom:20px;">
+          <div class="form-group" style="margin:0;">
+            <label class="form-label">Gemini API Key</label>
+            <div style="display:flex;gap:12px;">
+              <input type="password" id="sett-gemini-key" class="form-input" placeholder="Enter your Gemini API Key (e.g. AIzaSy...)" style="flex:1;" />
+              <button class="btn btn-secondary" onclick="testGemini()" id="test-gemini-btn" style="padding:10px 16px;white-space:nowrap;display:flex;align-items:center;gap:4px;">
+                <i data-lucide="shield-check" style="width:14px;height:14px;"></i> Test Key
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Action Panel -->
+      <div style="display:flex;justify-content:end;gap:12px;">
+        <button class="btn btn-secondary" onclick="testConnection()" id="test-conn-btn" style="padding:10px 20px;">
+          <i data-lucide="check" style="width:14px;height:14px;margin-right:4px;vertical-align:middle;"></i> Test SMTP Server
+        </button>
+        <button class="btn btn-primary" onclick="saveSettings()" id="save-sett-btn" style="padding:10px 24px;">
+          <i data-lucide="save" style="width:14px;height:14px;margin-right:4px;vertical-align:middle;"></i> Save Configurations
+        </button>
+      </div>
+
+    </div>
+  </section>
+
+</main>
+
+<!-- ── Lead Detail Modal ─────────────────────────────────── -->
+<div class="modal-overlay" id="lead-modal-overlay" onclick="closeLeadModal()">
+  <div class="modal" id="lead-modal" onclick="event.stopPropagation()">
+    <div class="modal-header">
+      <div>
+        <h2 class="modal-title" id="modal-lead-name">Business Name</h2>
+        <p class="modal-sub" id="modal-lead-sub">Category · City</p>
+      </div>
+      <div class="modal-header-right">
+        <div class="score-circle" id="modal-score">—</div>
+        <button class="modal-close" onclick="closeLeadModal()">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+    </div>
+    <div class="modal-body" id="modal-body">
+      <!-- Populated by JS -->
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeLeadModal()">Close</button>
+      <a href="#" target="_blank" class="btn btn-outline" id="modal-posting-btn" style="display:none;align-items:center;gap:6px;text-decoration:none;border-color:var(--border);color:var(--text-2);">
+        <i data-lucide="external-link" style="width:14px;height:14px;"></i> View Posting
+      </a>
+      <button class="btn btn-secondary" id="modal-analyze-btn">
+        <i data-lucide="cpu"></i> Analyze
+      </button>
+      <button class="btn btn-secondary" id="modal-generate-btn">
+        <i data-lucide="pencil-line"></i> Generate Messages
+      </button>
+      <button class="btn btn-primary" id="modal-send-btn">
+        <i data-lucide="send"></i> Send Email
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Send Email Modal ──────────────────────────────────── -->
+<div class="modal-overlay" id="email-modal-overlay" onclick="closeEmailModal()">
+  <div class="modal modal-sm" id="email-modal" onclick="event.stopPropagation()">
+    <div class="modal-header">
+      <h2 class="modal-title">
+        <i data-lucide="send"></i> Send Email
+      </h2>
+      <button class="modal-close" onclick="closeEmailModal()">
+        <i data-lucide="x"></i>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label class="form-label">To Email</label>
+        <input type="email" id="email-to" class="form-input" placeholder="contact@business.com" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Subject</label>
+        <input type="text" id="email-subject" class="form-input" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Message</label>
+        <textarea id="email-body" class="form-textarea" rows="8"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeEmailModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="sendEmailConfirm()">
+        <i data-lucide="send"></i> Send Now
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Toast ─────────────────────────────────────────────── -->
+<div class="toast-container" id="toast-container"></div>
+
+<script src="js/api.js"></script>
+<script src="js/app.js"></script>
+<script src="js/leads.js"></script>
+<script src="js/scraper.js"></script>
+<script src="js/outreach.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/inbox.js"></script>
+<!-- Initialize Lucide icons after all content is loaded -->
+<script>lucide.createIcons();</script>
+</body>
+</html>

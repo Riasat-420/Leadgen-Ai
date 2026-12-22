@@ -28,11 +28,27 @@ class Lead(Base):
     category      = Column(String, index=True)
     phone         = Column(String)
     email         = Column(String)
+    decision_maker_name  = Column(String)
+    decision_maker_title = Column(String)
+    decision_maker_email = Column(String)
+    decision_maker_phone = Column(String)
+    linkedin_profile     = Column(String)
+    hiring_status        = Column(String, default="Unknown")
+    hiring_details       = Column(Text)
+    source_urls          = Column(Text)
+    crawl_status         = Column(String)
+    website_data         = Column(Text)
     website       = Column(String)
     address       = Column(String)
     city          = Column(String, index=True)
     country       = Column(String)
     source        = Column(String, default="google_maps", index=True)  # google_maps|upwork|freelancer|linkedin|fiverr
+    scrape_job_id = Column(Integer, index=True)  # batch/job that created this lead
+    qualification_status = Column(String, default="needs_review", index=True)
+    qualification_reason = Column(Text)
+    enrichment_data = Column(Text)
+    enrichment_confidence = Column(Float)
+    research_sources = Column(Text)
 
     # Google Maps data
     google_rating = Column(Float)
@@ -81,6 +97,25 @@ class Lead(Base):
                         onupdate=datetime.datetime.utcnow)
 
 
+class VerificationBatch(Base):
+    __tablename__ = 'verification_batches'
+    id = Column(Integer, primary_key=True)
+    name = Column(String, nullable=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+
+class VerifiedRecord(Base):
+    __tablename__ = 'verified_records'
+    id = Column(Integer, primary_key=True)
+    batch_id = Column(Integer, index=True, nullable=False)
+    state = Column(String, default='pending', index=True)
+    raw = Column(Text, nullable=False)
+    identity = Column(Text, nullable=False)
+    result = Column(Text, default='{}')
+    duplicate_of = Column(Integer)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+
 class OutreachLog(Base):
     __tablename__ = "outreach_logs"
 
@@ -115,6 +150,7 @@ class ScrapeJob(Base):
     leads_scraped = Column(Integer, default=0)
     progress      = Column(Float, default=0)
     error_message = Column(Text)
+    task_payload = Column(Text)
     started_at    = Column(DateTime)
     completed_at  = Column(DateTime)
     created_at    = Column(DateTime, default=datetime.datetime.utcnow)

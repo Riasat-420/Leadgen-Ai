@@ -246,7 +246,8 @@ def _run_follow_ups():
                 Lead.next_followup <= now,
                 Lead.next_followup.isnot(None),
                 Lead.reply_received == False,
-                Lead.email.isnot(None),
+                Lead.decision_maker_email.isnot(None),
+                Lead.decision_maker_email != "",
                 Lead.status == "contacted",
             )
             .all()
@@ -273,7 +274,7 @@ def _run_follow_ups():
                 db.commit()
                 continue
 
-            success = send_email(lead.email, subject, body, lead.id, follow_up_number)
+            success = send_email(lead.decision_maker_email, subject, body, lead.id, follow_up_number)
             if not success:
                 # Retry tomorrow
                 lead.next_followup = now + datetime.timedelta(days=1)

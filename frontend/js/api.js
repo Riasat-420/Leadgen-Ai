@@ -1,7 +1,7 @@
 /* api.js — Centralized API client */
 
 const API = {
-  BASE: 'https://riasat360-leadgen-backend.hf.space',
+  BASE: window.location.origin,
 
   async get(path) {
     const res = await fetch(this.BASE + path);
@@ -48,15 +48,30 @@ const API = {
   },
   async getLead(id)         { return this.get(`/api/leads/${id}`); },
   async updateLead(id, d)   { return this.patch(`/api/leads/${id}`, d); },
+  async qualifyLead(id, d)  { return this.patch(`/api/leads/${id}/qualification`, d); },
+  async researchDecisionMaker(id) { return this.post(`/api/leads/${id}/research-decision-maker`, {}); },
+  async crawlWebsite(id) { return this.post(`/api/leads/${id}/crawl-website`, {}); },
   async analyzeLead(id)     { return this.post(`/api/leads/${id}/analyze`, {}); },
   async generateMessages(id){ return this.post(`/api/leads/${id}/generate-messages`, {}); },
   async deleteLead(id)      { return this.del(`/api/leads/${id}`); },
+  async importLeadsCsv(file) {
+    const form = new FormData();
+    form.append('file', file);
+    const res = await fetch(this.BASE + '/api/leads/import-csv', { method: 'POST', body: form });
+    if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.detail || `CSV import failed: ${res.status}`); }
+    return res.json();
+  },
 
   // ── Scraper ───────────────────────────────────────────
   async startScrape(d)           { return this.post('/api/scrape/start', d); },
   async startPlatformScrape(d)   { return this.post('/api/scrape/platform', d); },
   async scrapeStatus(id)         { return this.get(`/api/scrape/status/${id}`); },
   async getJobs()                { return this.get('/api/scrape/jobs'); },
+  async pauseJob(id)             { return this.post(`/api/scrape/${id}/pause`, {}); },
+  async resumeJob(id)            { return this.post(`/api/scrape/${id}/resume`, {}); },
+  async cancelJob(id)            { return this.post(`/api/scrape/${id}/cancel`, {}); },
+  async deleteJob(id)            { return this.del(`/api/scrape/${id}`); },
+  jobExportUrl(id)               { return `${this.BASE}/api/scrape/${id}/export`; },
   async getTargets()             { return this.get('/api/scrape/targets'); },
 
   // ── Outreach ──────────────────────────────────────────

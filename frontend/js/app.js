@@ -28,7 +28,7 @@ function showView(name) {
   const titles = {
     dashboard: ['Dashboard',  'Overview of your lead pipeline'],
     leads:     ['Leads',      'All collected business leads'],
-    scraper:   ['Scraper',    'Launch Google Maps scraping jobs'],
+    scraper:   ['Batches',    'Create and manage regional lead batches'],
     outreach:  ['Outreach',   'Send emails and track replies'],
     inbox:     ['Outreach Inbox', 'Read replies, track dialogues, and chat with leads in real-time'],
     analytics: ['Analytics',  'Performance charts and insights'],
@@ -50,6 +50,39 @@ function showView(name) {
     case 'analytics': loadAnalytics(); break;
     case 'settings':  loadSettings();  break;
   }
+}
+
+async function saveLeadQualification(id) {
+  try {
+    await API.qualifyLead(id, {
+      status: document.getElementById('lead-qualification-state').value,
+      reason: document.getElementById('lead-qualification-reason').value.trim(),
+    });
+    toast('Qualification review saved', 'success');
+    loadLeads(_leadsPage);
+  } catch (error) { toast(error.message, 'error'); }
+}
+
+async function crawlWebsite(id, button) {
+  button.disabled = true;
+  button.textContent = 'Crawling website...';
+  try {
+    const data = await API.crawlWebsite(id);
+    toast(`Website: ${data.status}; ${data.pages.length} pages, ${data.emails.length} emails`, data.pages.length ? 'success' : 'warning');
+    await openLeadModal(id, true);
+  } catch (e) {
+    toast(e.message, 'error');
+    button.disabled = false;
+    button.textContent = 'Crawl website';
+  }
+}
+
+async function researchDecisionMaker(id) {
+  try {
+    const result = await API.researchDecisionMaker(id);
+    toast(`Apify returned ${result.evidence.length} public search results using ${result.account}`, 'success');
+    openLeadModal(id, true);
+  } catch (error) { toast(error.message, 'error'); }
 }
 
 
@@ -332,6 +365,19 @@ function renderLeadModal(lead) {
   document.getElementById('modal-body').innerHTML = `
     <!-- Info -->
     <div class="modal-section">
+      <div class="modal-section-title">Qualification review · Batch #${lead.scrape_job_id || 'Unassigned'}</div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <select id="lead-qualification-state" class="filter-select">
+          <option value="needs_review" ${(lead.qualification_status || 'needs_review') === 'needs_review' ? 'selected' : ''}>Needs Review</option>
+          <option value="qualified" ${lead.qualification_status === 'qualified' ? 'selected' : ''}>Qualified</option>
+          <option value="rejected" ${lead.qualification_status === 'rejected' ? 'selected' : ''}>Rejected</option>
+        </select>
+        <input id="lead-qualification-reason" class="form-input" placeholder="Qualification evidence or reason" value="${esc(lead.qualification_reason || '')}" style="flex:1;min-width:220px">
+        <button class="btn btn-sm" onclick="saveLeadQualification(${lead.id})">Save review</button>
+      </div>
+    </div>
+
+    <div class="modal-section">
       <div class="modal-section-title">Business Info</div>
       <div class="modal-grid">
         <div class="modal-field">
@@ -361,6 +407,25 @@ function renderLeadModal(lead) {
       </div>
     </div>
 
+    <!-- Decision Maker & Hiring -->
+    <div class="modal-section">
+      <div class="modal-section-title">Decision Maker & Hiring</div>
+      <div class="modal-grid">
+        <div class="modal-field"><div class="modal-field-label">Name</div><div class="modal-field-value">${esc(lead.decision_maker_name) || '—'}</div></div>
+        <div class="modal-field"><div class="modal-field-label">Job Title</div><div class="modal-field-value">${esc(lead.decision_maker_title) || '—'}</div></div>
+        <div class="modal-field"><div class="modal-field-label">Direct Email</div><div class="modal-field-value">${esc(lead.decision_maker_email) || '—'}</div></div>
+        <div class="modal-field"><div class="modal-field-label">Direct Phone</div><div class="modal-field-value">${esc(lead.decision_maker_phone) || '—'}</div></div>
+        <div class="modal-field"><div class="modal-field-label">LinkedIn</div><div class="modal-field-value">${/^https?:\/\//i.test(lead.linkedin_profile || '') ? `<a href="${esc(lead.linkedin_profile)}" target="_blank" rel="noopener">Open profile</a>` : '—'}</div></div>
+        <div class="modal-field"><div class="modal-field-label">Hiring Status</div><div class="modal-field-value">${esc(lead.hiring_status || 'Unknown')}</div></div>
+      </div>
+      ${lead.source_urls ? `<div style="margin-top:12px;font-size:12px;color:var(--text-3)">Research sources:<br>${lead.source_urls.split(/\r?\n/).map(u => u.trim()).filter(u => /^https?:\/\//i.test(u)).map(u => `<a href="${esc(u)}" target="_blank" rel="noopener" style="display:block;margin-top:5px;overflow-wrap:anywhere">${esc(u)}</a>`).join('')}</div>` : ''}
+      ${lead.hiring_details ? `<div style="margin-top:10px;font-size:12px;white-space:pre-wrap">${esc(lead.hiring_details)}</div>` : ''}
+      <button class="btn btn-sm" onclick="researchDecisionMaker(${lead.id})">Research decision-maker with Apify</button>
+      ${lead.website ? `<button class="btn btn-sm" onclick="crawlWebsite(${lead.id}, this)">Crawl website</button>` : ''}
+      ${lead.crawl_status ? `<div style="margin-top:12px">Website crawl: <strong>${esc(lead.crawl_status)}</strong> — ${(lead.website_data?.pages || []).length} pages</div>` : ''}
+      ${lead.website_data ? `<details style="margin-top:10px"><summary>Extracted website contacts and evidence</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(JSON.stringify(lead.website_data, null, 2))}</pre></details>` : ''}
+    </div>
+
     <!-- Website Health -->
     ${lead.has_website ? `
     <div class="modal-section">
@@ -381,6 +446,22 @@ function renderLeadModal(lead) {
     <div class="modal-section">
       <div class="modal-section-title">${lead.source !== 'google_maps' ? 'Posting Details & Description' : 'Notes'}</div>
       <div style="background:var(--card-bg);border:1px solid var(--border);border-radius:8px;padding:16px;font-size:13px;color:var(--text);white-space:pre-wrap;line-height:1.6;font-family:inherit">${esc(lead.notes)}</div>
+    </div>` : ''}
+
+    <!-- Gemini Research Enrichment -->
+    ${lead.enrichment_data ? `
+    <div class="modal-section">
+      <div class="modal-section-title">Gemini Research Enrichment · Confidence ${lead.enrichment_confidence || 0}%</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:12px;color:var(--text-2)">
+        <div><strong>Fashion niche:</strong> ${esc(lead.enrichment_data.fashion_niche || 'Unknown')}</div>
+        <div><strong>Business model:</strong> ${esc(lead.enrichment_data.business_model || 'Unknown')}</div>
+        <div><strong>Product types:</strong> ${esc((lead.enrichment_data.product_types || []).join(', ') || 'Unknown')}</div>
+        <div><strong>Ecommerce:</strong> ${esc(lead.enrichment_data.ecommerce_platform || 'Unknown')}</div>
+        <div><strong>Independent confidence:</strong> ${esc(String(lead.enrichment_data.independent_brand_confidence ?? 'Unknown'))}</div>
+        <div><strong>Next action:</strong> ${esc(lead.enrichment_data.next_research_action || 'Review evidence')}</div>
+      </div>
+      ${(lead.enrichment_data.public_evidence || []).length ? `<div style="margin-top:12px;font-size:12px"><strong>Evidence</strong>${lead.enrichment_data.public_evidence.map(e => `<div style="padding:5px 0;color:var(--text-2)">• ${esc(e)}</div>`).join('')}</div>` : ''}
+      ${(lead.research_sources || []).length ? `<div style="margin-top:10px;font-size:11px;color:var(--text-3)">Sources: ${lead.research_sources.map(s => `<a href="${esc(s)}" target="_blank" rel="noopener">${esc(s)}</a>`).join(' · ')}</div>` : ''}
     </div>` : ''}
 
     <!-- AI Analysis -->
@@ -473,7 +554,7 @@ async function updateLeadStatus(id, status) {
 // ── Email Modal ───────────────────────────────────────────
 function openEmailModal(lead) {
   _currentLeadId = lead.id;
-  document.getElementById('email-to').value = lead.email || '';
+  document.getElementById('email-to').value = lead.decision_maker_email || '';
   document.getElementById('email-subject').value = lead.cold_email_subject || `Quick question about ${lead.business_name}`;
   document.getElementById('email-body').value = lead.cold_email_body || '';
   document.getElementById('email-modal-overlay').classList.add('open');

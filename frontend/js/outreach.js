@@ -53,12 +53,12 @@ async function loadReadyToContact() {
             ? `<div style="font-size:12px;font-weight:600;color:var(--text-2);margin:6px 0 2px"><i data-lucide="mail" style="width:12px;height:12px;display:inline-block;vertical-align:middle;margin-right:4px"></i> ${esc(lead.cold_email_subject)}</div>`
             : ''}
           <div class="outreach-preview">${esc(lead.cold_email_body || '—')}</div>
-          ${lead.email
-            ? `<div style="font-size:11px;color:var(--primary);margin-top:6px"><i data-lucide="send" style="width:12px;height:12px;display:inline-block;vertical-align:middle;margin-right:4px"></i> ${esc(lead.email)}</div>`
+          ${lead.decision_maker_email
+            ? `<div style="font-size:11px;color:var(--primary);margin-top:6px"><i data-lucide="send" style="width:12px;height:12px;display:inline-block;vertical-align:middle;margin-right:4px"></i> ${esc(lead.decision_maker_email)}</div>`
             : '<div style="font-size:11px;color:var(--amber);margin-top:6px"><i data-lucide="alert-triangle" style="width:12px;height:12px;display:inline-block;vertical-align:middle;margin-right:4px"></i> No email address — update manually</div>'}
         </div>
         <div class="outreach-actions">
-          <button class="btn btn-sm btn-primary" onclick="sendDirectEmail(${lead.id})" ${!lead.email ? 'disabled title="No email address"' : ''}>
+          <button class="btn btn-sm btn-primary" onclick="sendDirectEmail(${lead.id})" ${!lead.decision_maker_email ? 'disabled title="No decision-maker email"' : ''}>
             <i data-lucide="send" style="width:12px;height:12px;display:inline-block;vertical-align:middle;margin-right:4px"></i> Send
           </button>
           <button class="btn btn-sm btn-secondary" onclick="openLeadModal(${lead.id})">
@@ -172,11 +172,11 @@ async function loadOutreachLogs() {
 async function sendDirectEmail(leadId) {
   try {
     const lead = await API.getLead(leadId);
-    if (!lead.email) { toast('No email address — update lead first', 'warning'); return; }
+    if (!lead.decision_maker_email) { toast('No decision-maker email recorded for this lead', 'warning'); return; }
 
     const res = await API.sendEmail({
       lead_id: leadId,
-      to_email: lead.email,
+      to_email: lead.decision_maker_email,
       subject:  lead.cold_email_subject || `Quick question about ${lead.business_name}`,
       body:     lead.cold_email_body || '',
       follow_up_number: 0,
@@ -196,6 +196,7 @@ async function sendDirectEmail(leadId) {
 async function sendFollowup(leadId) {
   try {
     const lead = await API.getLead(leadId);
+    if (!lead.decision_maker_email) { toast('No decision-maker email recorded for this lead', 'warning'); return; }
     const followUpNum = lead.emails_sent;
     const body = followUpNum === 1 ? lead.followup_1 : lead.followup_2;
     const subject = `Re: ${lead.cold_email_subject || 'My previous email'}`;
@@ -204,7 +205,7 @@ async function sendFollowup(leadId) {
 
     const res = await API.sendEmail({
       lead_id: leadId,
-      to_email: lead.email,
+      to_email: lead.decision_maker_email,
       subject,
       body,
       follow_up_number: followUpNum,
