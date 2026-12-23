@@ -43,6 +43,9 @@ def run_migrations():
         "enrichment_data": "TEXT",
         "enrichment_confidence": "REAL",
         "research_sources": "TEXT",
+        "research_status": "TEXT DEFAULT 'pending'",
+        "research_checks": "TEXT",
+        "research_completed_at": "TIMESTAMP",
     }
     for col_name, col_type in lead_columns.items():
         if col_name not in leads_columns:

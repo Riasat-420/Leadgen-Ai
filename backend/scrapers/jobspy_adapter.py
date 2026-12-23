@@ -4,6 +4,7 @@ JobSpy is kept optional because some deployments cannot install its native
 HTTP dependencies. The API reports a clear unavailable state in that case.
 """
 from typing import Iterable
+from config import SCRAPE_PROXY
 
 
 SUPPORTED_SITES = [
@@ -30,6 +31,7 @@ def scrape(search_term: str, location: str, sites: Iterable[str], limit: int = 2
         results_wanted=min(limit, 100),
         hours_old=720,
         country_indeed="UK",
+        proxies=SCRAPE_PROXY or None,
         description_format="plain",
         verbose=0,
     )

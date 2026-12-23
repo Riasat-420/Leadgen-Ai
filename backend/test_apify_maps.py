@@ -28,7 +28,17 @@ class MapsTest(unittest.TestCase):
         self.enterContext(patch.object(api, "SessionLocal", self.sessions))
         self.enterContext(patch.object(api, "credentials", return_value=("test", None)))
         self.enterContext(patch.object(api.time, "sleep"))
-        self.enterContext(patch.object(api, 'crawl_website', return_value={'status':'completed','pages':[], 'emails':['info@example.org'],'phones':[], 'people':[]}))
+        crawl = {'status':'completed','pages':[], 'emails':['info@example.org'],'phones':[], 'people':[]}
+        async def fake_enrich(lead, db, website_crawler=None, **_kwargs):
+            result = crawl
+            from scrapers.site_crawler import apply_crawl
+            apply_crawl(lead, result)
+            lead.research_status = 'completed'
+            lead.qualification_status = 'qualified'
+            lead.status = 'new'
+            db.commit()
+        self.enterContext(patch.object(api, 'crawl_website', return_value=crawl))
+        self.enterContext(patch.object(api, 'enrich_lead', new=fake_enrich))
         self.http = self.enterContext(patch.object(httpx, "request"))
 
     def start(self):

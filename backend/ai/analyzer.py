@@ -6,8 +6,12 @@ import json
 import re
 from typing import Optional
 
-from google import genai
-from google.genai import types
+try:
+    from google import genai
+    from google.genai import types
+except ImportError:  # Optional paid API integration; local research works without it.
+    genai = None
+    types = None
 from config import GEMINI_API_KEY, GEMINI_MODEL, GEMINI_FALLBACK_MODELS, SENDER_NAME
 
 # Lazy client — initialized on first use
@@ -28,6 +32,8 @@ def _get_client():
         
     if not api_key:
         raise ValueError("Gemini API Key is not configured. Please set it in Settings.")
+    if genai is None:
+        raise ValueError("Optional Gemini support is not installed. Install requirements-optional-ai.txt.")
         
     if _client is None or api_key != _cached_api_key:
         _client = genai.Client(

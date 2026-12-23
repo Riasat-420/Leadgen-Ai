@@ -33,9 +33,9 @@ el('import').onclick=()=>guarded(async()=>{
 });
 async function configuration(){config=await request('/configuration');el('connection').textContent=config.companies_house_configured?'API key configured. Registry lookup status is recorded on each lead.':'Not configured. Website checks still work; registry checks will be marked not configured.';}
 el('save-key').onclick=()=>guarded(async()=>{await request('/configuration',{key:el('ch-key').value},'PUT');el('ch-key').value='';await configuration();message('Companies House configuration saved.');});
-async function batches(selected){const list=await request('/batches');const old=selected||el('batches').value;el('batches').replaceChildren();list.forEach(b=>el('batches').add(new Option(`#${b.id} ${b.name}`,b.id)));if([...el('batches').options].some(o=>o.value===String(old)))el('batches').value=old;await load();}
+async function batches(selected){const list=await request('/batches');const old=selected||el('batches').value;el('batches').replaceChildren();list.forEach(b=>el('batches').add(new Option(`#${b.id} ${b.name}`,b.id)));if([...el('batches').options].some(o=>o.value===String(old)))el('batches').value=old;if(!list.length){records=[];el('export').disabled=true;el('counts').textContent='No imported batches yet.';el('records').innerHTML='<tr><td colspan="5" class="empty-state">Import a batch above to start website enrichment.</td></tr>';return;}await load();}
 async function load(){
-  if(!el('batches').value)return;
+  if(!el('batches').value){el('export').disabled=true;return;}
   const data=await request('/batches/'+el('batches').value);records=data.records;
   el('counts').textContent=Object.entries(data.counts).map(([k,v])=>`${k}: ${v}`).join(' · ');
   el('export').disabled=!!(data.counts.pending||data.counts.running);

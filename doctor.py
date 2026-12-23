@@ -37,7 +37,7 @@ async def check():
         except (httpx.HTTPError, ValueError):
             print('Running server: no reachable LeadGen health endpoint')
     async with httpx.AsyncClient(timeout=12,follow_redirects=True) as client:
-        for url in ('https://www.google.com/maps/', 'https://api.apify.com/v2/health'):
+        for url in ('https://www.google.com/maps/',):
             print('Checking:', url)
             try:
                 response=await asyncio.wait_for(client.get(url), timeout=20)

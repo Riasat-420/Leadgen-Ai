@@ -4,6 +4,7 @@ Leads Router — CRUD operations for the leads database.
 import json
 import csv
 import io
+import math
 import re
 from typing import Optional, List
 
@@ -19,6 +20,17 @@ from ai.analyzer import analyze_lead, generate_messages
 router = APIRouter(prefix="/api/leads", tags=["leads"])
 
 
+def _json_response_safe(value):
+    """Replace non-finite provider values so strict JSON responses remain valid."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: _json_response_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_response_safe(item) for item in value]
+    return value
+
+
 @router.post('/{lead_id}/crawl-website')
 async def crawl_lead_website(lead_id: int, db: Session = Depends(get_db)):
     from scrapers.site_crawler import crawl_website, apply_crawl
@@ -32,27 +44,39 @@ async def crawl_lead_website(lead_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/{lead_id}/research-decision-maker")
-def research_decision_maker(lead_id: int, db: Session = Depends(get_db)):
-    """Search Apify Google results for public decision-maker evidence."""
-    from scrapers import apify_maps
+async def research_decision_maker(lead_id: int, db: Session = Depends(get_db)):
+    """Search public web results for decision-makers and public social profiles."""
+    from scrapers.providers import public_search
     lead = db.query(Lead).filter(Lead.id == lead_id).first()
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
-    token, connection = apify_maps.credentials()
     domain = re.sub(r"^www\.", "", (lead.website or "").split("/")[2] if lead.website and "/" in lead.website else "")
-    query = f'"{lead.business_name}" {domain} founder owner director LinkedIn'
-    results = apify_maps.request(token, "acts/apify~google-search-scraper/run-sync-get-dataset-items",
-        "POST", params={"timeout": 60}, timeout=75,
-        json={"queries": query, "maxPagesPerQuery": 1, "countryCode": "gb", "languageCode": "en"})
-    evidence = []
-    for page in results if isinstance(results, list) else []:
-        for item in page.get("organicResults", [])[:8]:
-            evidence.append({"title": item.get("title"), "url": item.get("url"), "snippet": item.get("description")})
+    query = f'"{lead.business_name}" {domain} owner founder director LinkedIn Facebook Instagram'
+    result = await public_search(query, 10)
+    evidence = result.get("results", [])
     source_list = [item["url"] for item in evidence if item.get("url")]
     lead.source_urls = "\n".join(dict.fromkeys(filter(None, [lead.source_urls, *source_list]))) or None
-    lead.hiring_details = json.dumps(evidence, ensure_ascii=False)
+    lead.hiring_details = json.dumps({'provider': result.get('provider'), 'evidence': evidence}, ensure_ascii=False)
+    linkedin = next((item.get('url') for item in evidence
+                     if isinstance(item, dict) and 'linkedin.com/in/' in (item.get('url') or '').lower()), None)
+    if linkedin and not lead.linkedin_profile:
+        lead.linkedin_profile = linkedin
+    if not lead.decision_maker_name:
+        for item in evidence:
+            if not isinstance(item, dict) or 'linkedin.com/in/' not in (item.get('url') or '').lower():
+                continue
+            title = (item.get('title') or '').replace(' | LinkedIn', '').replace(' - LinkedIn', '')
+            parts = [part.strip() for part in re.split(r'\s[-–|]\s', title) if part.strip()]
+            role_index = next((i for i, part in enumerate(parts)
+                               if re.search(r'\b(owner|founder|director|chief|ceo|president|partner|managing director)\b', part, re.I)), None)
+            if role_index is not None and role_index > 0 and len(parts[0].split()) >= 2:
+                lead.decision_maker_name = parts[0][:120]
+                lead.decision_maker_title = parts[role_index][:120]
+                lead.linkedin_profile = item.get('url')
+                break
     db.commit()
-    return {"lead_id": lead.id, "account": connection.get("name") if connection else "Environment token", "evidence": evidence}
+    return {"lead_id": lead.id, "provider": result.get('provider'), "evidence": evidence,
+            "errors": result.get('errors', [])}
 
 
 # ── Pydantic Schemas ───────────────────────────────────────
@@ -85,7 +109,7 @@ def update_qualification(lead_id: int, update: QualificationUpdate, db: Session 
 
 
 def _lead_to_dict(lead: Lead) -> dict:
-    return {
+    return _json_response_safe({
         "id": lead.id,
         "business_name": lead.business_name,
         "category": lead.category,
@@ -112,6 +136,9 @@ def _lead_to_dict(lead: Lead) -> dict:
         "enrichment_data": json.loads(lead.enrichment_data) if lead.enrichment_data else None,
         "enrichment_confidence": lead.enrichment_confidence,
         "research_sources": json.loads(lead.research_sources) if lead.research_sources else [],
+        "research_status": lead.research_status or "pending",
+        "research_checks": json.loads(lead.research_checks) if lead.research_checks else {},
+        "research_completed_at": lead.research_completed_at.isoformat() if lead.research_completed_at else None,
         "google_rating": lead.google_rating,
         "review_count": lead.review_count,
         "maps_url": lead.maps_url,
@@ -146,7 +173,7 @@ def _lead_to_dict(lead: Lead) -> dict:
         "notes": lead.notes,
         "created_at": lead.created_at.isoformat() if lead.created_at else None,
         "updated_at": lead.updated_at.isoformat() if lead.updated_at else None,
-    }
+    })
 
 
 @router.post("/import-csv")
@@ -223,6 +250,7 @@ def list_leads(
     source: Optional[str] = Query(None),
     job_id: Optional[int] = Query(None),
     qualification_status: Optional[str] = Query(None),
+    research_status: Optional[str] = Query(None),
     sort_by: str = Query("created_at"),
     sort_dir: str = Query("desc"),
     page: int = Query(1, ge=1),
@@ -243,6 +271,12 @@ def list_leads(
         q = q.filter(Lead.scrape_job_id == job_id)
     if qualification_status:
         q = q.filter(Lead.qualification_status == qualification_status)
+    # The lead feed is an enriched feed. Raw/researching/blocked records remain
+    # in the database for diagnostics but are not surfaced by default.
+    if research_status:
+        q = q.filter(Lead.research_status == research_status)
+    else:
+        q = q.filter(Lead.research_status == "completed")
     if search:
         q = q.filter(
             Lead.business_name.ilike(f"%{search}%")

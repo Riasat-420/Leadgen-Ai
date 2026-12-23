@@ -96,10 +96,14 @@ def normalise(row, mapping=None, town='', country='United Kingdom'):
 def match(a, b):
     """Company number first; otherwise domain AND name AND town. Conflicts need review."""
     same_number = bool(a.get('company_number') and a['company_number'] == b.get('company_number'))
-    same_identity = all(a.get(k) and norm(a[k]) == norm(b.get(k)) for k in ('domain','company_name','town'))
+    # Domain punctuation is significant: a-b.co.uk is not ab.co.uk.
+    same_identity = bool(a.get('domain') and a['domain'] == b.get('domain')) and all(
+        a.get(k) and norm(a[k]) == norm(b.get(k)) for k in ('company_name','town'))
     if same_number or same_identity:
         conflicts = [k for k in ('company_number','domain','company_name','town','company_phone','general_email','person_name','named_work_email','direct_work_phone')
-                     if a.get(k) and b.get(k) and norm(a[k]) != norm(b[k])]
+                     if a.get(k) and b.get(k) and
+                     (a[k].casefold() != b[k].casefold() if k in ('domain','general_email','named_work_email')
+                      else norm(a[k]) != norm(b[k]))]
         return 'conflict' if conflicts else 'duplicate'
     # Incomplete or overlapping identities must not silently merge.
     if (a.get('domain') and a['domain']==b.get('domain')) or (norm(a.get('company_name')) and norm(a['company_name'])==norm(b.get('company_name'))):
@@ -212,6 +216,12 @@ async def verify(identity, key=''):
             else: result['candidates'].setdefault('unattributed_email',[]).append(evidence(email,p['url'],excerpt(p['text'],email)))
         for person in p.get('people',[]):
             if not any(norm(person['name'])==norm(v['name']) for v in people): people.append(person)
+    # A single current Companies House officer is an evidenced decision-maker
+    # candidate. Multiple officers stay as candidates for a human to choose.
+    for officer in registry.get('officers', []):
+        if officer.get('name') and not any(norm(officer['name']) == norm(v.get('name')) for v in people):
+            people.append({'name': officer['name'], 'title': 'Registered company director',
+                           'source': officer.get('source_url', ''), 'basis': 'companies_house'})
     for k, values in candidates.items():
         unique={v['value']:v for v in values}
         if len(unique)==1 and matched: fields[k]=next(iter(unique.values()))
@@ -221,9 +231,10 @@ async def verify(identity, key=''):
     result['candidates']['people']=people
     if len(people)==1 and matched:
         person=people[0]; url=person['source']
-        fields['person_name']=evidence(person['name'],url,json.dumps(person,ensure_ascii=False),'explicit_person_markup')
-        fields['person_role']=evidence(person['title'],url,json.dumps(person,ensure_ascii=False),'explicit_person_markup')
-        result['person_status']='supported'
+        basis=person.get('basis','explicit_person_markup')
+        fields['person_name']=evidence(person['name'],url,json.dumps(person,ensure_ascii=False),basis)
+        fields['person_role']=evidence(person['title'],url,json.dumps(person,ensure_ascii=False),basis)
+        result['person_status']='supported' if matched else 'candidate_needs_company_review'
         email=person.get('email','').removeprefix('mailto:')
         if email and not ROLE_EMAIL.match(email) and any(email in p.get('emails',[]) for p in official if p['url']==url):
             fields['named_work_email']=evidence(email,url,json.dumps(person,ensure_ascii=False),'explicit_person_markup')
@@ -234,6 +245,8 @@ async def verify(identity, key=''):
                 json.dumps(person,ensure_ascii=False),'explicit_work_contact')
     elif len(people)>1:
         result['issues'].append('Multiple people found; choose a decision-maker from the evidence.')
+    else:
+        result['issues'].append('A decision-maker name and role need a public source before this record can be approved.')
     # Registered director is its own fact, never promoted to owner/MD or direct contact.
     if registry.get('officers'):
         result['candidates']['current_directors']=registry['officers']

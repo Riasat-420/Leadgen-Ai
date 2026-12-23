@@ -9,8 +9,9 @@ from urllib.parse import urljoin, urlsplit, urldefrag
 import httpx
 from bs4 import BeautifulSoup
 from scrapers.email_extractor import HEADERS, _extract_emails_from_html, JUNK_PATTERNS
+from config import SCRAPE_PROXY
 
-CONTACT = re.compile(r'contact|about|team|people|leadership|staff|management', re.I)
+CONTACT = re.compile(r'contact|about|team|people|leadership|staff|management|career|job|vacanc|hiring', re.I)
 ROLE = re.compile(r'owner|founder|director|manager|chief|president|partner', re.I)
 
 
@@ -83,9 +84,12 @@ async def crawl_website(url, max_pages=6, budget=45):
         result['errors'].append({'url':url,'error':'Invalid website URL'})
         return result
     queue, seen = [url], set()
+    for path in ('/contact', '/about', '/team', '/careers', '/jobs', '/vacancies'):
+        queue.append(urljoin(url.rstrip('/') + '/', path.lstrip('/')))
     async def crawl():
         nonlocal queue
-        async with httpx.AsyncClient(headers=HEADERS, timeout=8, follow_redirects=False) as client:
+        async with httpx.AsyncClient(headers=HEADERS, timeout=8, follow_redirects=False,
+                                     proxy=SCRAPE_PROXY or None) as client:
             while queue and len(seen) < max_pages:
                 target=queue.pop(0)
                 if target in seen: continue

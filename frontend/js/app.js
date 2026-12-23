@@ -80,7 +80,7 @@ async function crawlWebsite(id, button) {
 async function researchDecisionMaker(id) {
   try {
     const result = await API.researchDecisionMaker(id);
-    toast(`Apify returned ${result.evidence.length} public search results using ${result.account}`, 'success');
+    toast(`${result.evidence.length} public search results${result.provider ? ` from ${result.provider}` : ''}`, result.evidence.length ? 'success' : 'warning');
     openLeadModal(id, true);
   } catch (error) { toast(error.message, 'error'); }
 }
@@ -420,7 +420,8 @@ function renderLeadModal(lead) {
       </div>
       ${lead.source_urls ? `<div style="margin-top:12px;font-size:12px;color:var(--text-3)">Research sources:<br>${lead.source_urls.split(/\r?\n/).map(u => u.trim()).filter(u => /^https?:\/\//i.test(u)).map(u => `<a href="${esc(u)}" target="_blank" rel="noopener" style="display:block;margin-top:5px;overflow-wrap:anywhere">${esc(u)}</a>`).join('')}</div>` : ''}
       ${lead.hiring_details ? `<div style="margin-top:10px;font-size:12px;white-space:pre-wrap">${esc(lead.hiring_details)}</div>` : ''}
-      <button class="btn btn-sm" onclick="researchDecisionMaker(${lead.id})">Research decision-maker with Apify</button>
+      ${lead.research_checks ? `<details style="margin-top:12px"><summary>Research checks · ${esc(lead.research_status || 'unknown')}</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;color:var(--text-3)">${esc(JSON.stringify(lead.research_checks, null, 2))}</pre></details>` : ''}
+      <button class="btn btn-sm" onclick="researchDecisionMaker(${lead.id})">Research public decision-maker</button>
       ${lead.website ? `<button class="btn btn-sm" onclick="crawlWebsite(${lead.id}, this)">Crawl website</button>` : ''}
       ${lead.crawl_status ? `<div style="margin-top:12px">Website crawl: <strong>${esc(lead.crawl_status)}</strong> — ${(lead.website_data?.pages || []).length} pages</div>` : ''}
       ${lead.website_data ? `<details style="margin-top:10px"><summary>Extracted website contacts and evidence</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(JSON.stringify(lead.website_data, null, 2))}</pre></details>` : ''}
@@ -670,7 +671,7 @@ function renderCharts(data) {
       datasets: [{
         label: 'Leads',
         data: cities.map(c => c.count),
-        backgroundColor: '#6366f1',
+        backgroundColor: '#f3c629',
         borderRadius: 6,
       }]
     },
@@ -686,7 +687,7 @@ function renderCharts(data) {
       datasets: [{
         label: 'Count',
         data: [l.total, l.contacted, l.replied, l.interested],
-        backgroundColor: ['#6366f1', '#f59e0b', '#10b981', '#06b6d4'],
+        backgroundColor: ['#f3c629', '#b97912', '#26815e', '#217d78'],
         borderRadius: 6,
       }]
     },

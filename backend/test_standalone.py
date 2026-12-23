@@ -166,7 +166,15 @@ class MapsFlowTest(unittest.IsolatedAsyncioTestCase):
         manager=MagicMock();manager.__aenter__=AsyncMock(return_value=pw);manager.__aexit__=AsyncMock(return_value=False)
         data=dict(business_name='Fixture courier',website='https://courier.org',phone=None,city='Glasgow',country='UK',address='A',maps_url='https://www.google.com/maps/place/fixture')
         crawl=dict(status=website_status,pages=[],emails=['info@courier.org'] if website_status=='completed' else [],phones=[],people=[])
-        with patch.object(maps,'async_playwright',return_value=manager),patch.object(maps,'_extract_business_details',new=AsyncMock(return_value=data)),patch.object(maps,'crawl_website',new=AsyncMock(return_value=crawl)):
+        async def fake_enrich(lead, db, website_crawler=None, **_kwargs):
+            result = await website_crawler(lead.website) if lead.website and website_crawler else crawl
+            from scrapers.site_crawler import apply_crawl
+            apply_crawl(lead, result)
+            lead.research_status = 'completed'
+            lead.qualification_status = 'qualified'
+            lead.status = 'new'
+            db.commit()
+        with patch.object(maps,'async_playwright',return_value=manager),patch.object(maps,'_extract_business_details',new=AsyncMock(return_value=data)),patch.object(maps,'crawl_website',new=AsyncMock(return_value=crawl)),patch.object(maps,'enrich_lead',new=fake_enrich):
             await maps.scrape_google_maps('courier Glasgow','Glasgow','courier','UK',self.job_id,2)
         return feed
 

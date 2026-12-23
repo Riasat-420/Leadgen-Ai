@@ -8,12 +8,20 @@ import random
 import re
 import datetime
 from typing import Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit, unquote
 
 from playwright.async_api import async_playwright, Page
 
 from database import SessionLocal, Lead, ScrapeJob
-from scrapers.site_crawler import crawl_website, apply_crawl, normalise_phone
+from config import SCRAPE_DELAY_MIN, SCRAPE_DELAY_MAX, SCRAPE_PROXY
+from scrapers.site_crawler import normalise_phone
+from scrapers.providers import crawl_with_fallback
+from research.pipeline import enrich_lead
+
+
+async def crawl_website(url):
+    """Compatibility hook plus provider-aware website crawler."""
+    return await crawl_with_fallback(url)
 
 async def _job_allows_work(db, job_id: int) -> bool:
     """Cooperatively pause or stop a running scrape job."""
@@ -133,6 +141,8 @@ async def _extract_business_details(page: Page, city: str, category: str, countr
 
 
 def _save_lead(db, data):
+    data.setdefault('research_status', 'researching')
+    data.setdefault('status', 'researching')
     # Do not collapse different branches merely because they share an email.
     existing = db.query(Lead).filter_by(maps_url=data.get('maps_url')).first() if data.get('maps_url') else None
     if not existing:
@@ -148,11 +158,12 @@ def _save_lead(db, data):
     return lead, True
 
 
-async def scrape_google_maps(query, city, category, country, job_id, max_results=30):
+async def scrape_google_maps(query, city, category, country, job_id, max_results=30, mode='qualified'):
     db = SessionLocal()
     job = db.get(ScrapeJob, job_id)
     scraped_count = 0
     new_count = db.query(Lead).filter_by(scrape_job_id=job_id).count()
+    research_queue = []
     try:
         if not job or not await _job_allows_work(db, job_id): return
         job.status = 'running'
@@ -160,7 +171,17 @@ async def scrape_google_maps(query, city, category, country, job_id, max_results
         job.error_message = None
         db.commit()
         async with async_playwright() as pw:
-            browser = await pw.chromium.launch(headless=True, args=['--no-sandbox'])
+            launch_options = {'headless': True, 'args': ['--no-sandbox']}
+            if SCRAPE_PROXY:
+                parts = urlsplit(SCRAPE_PROXY)
+                server = f'{parts.scheme}://{parts.hostname}' + (f':{parts.port}' if parts.port else '')
+                proxy_config = {'server': server}
+                if parts.username:
+                    proxy_config['username'] = unquote(parts.username)
+                if parts.password:
+                    proxy_config['password'] = unquote(parts.password)
+                launch_options['proxy'] = proxy_config
+            browser = await pw.chromium.launch(**launch_options)
             try:
                 ctx = await browser.new_context(locale='en-GB', viewport={'width':1366,'height':900})
                 page = await ctx.new_page()
@@ -198,6 +219,8 @@ async def scrape_google_maps(query, city, category, country, job_id, max_results
                 for href in urls[:max_results]:
                     if not await _job_allows_work(db, job_id): return
                     try:
+                        if scraped_count:
+                            await asyncio.sleep(random.uniform(SCRAPE_DELAY_MIN, SCRAPE_DELAY_MAX))
                         await detail.goto(href, wait_until='domcontentloaded', timeout=30000)
                         await detail.wait_for_selector('h1.DUwDvf', timeout=15000)
                         data = await _extract_business_details(detail, city, category, country)
@@ -206,26 +229,59 @@ async def scrape_google_maps(query, city, category, country, job_id, max_results
                         lead, is_new = _save_lead(db, data)
                         scraped_count += 1
                         new_count += int(is_new)
-                        # Commit the listing before crawling: a website failure cannot lose it.
+                        # Keep the listing hidden from the feed until research completes.
                         job = db.get(ScrapeJob, job_id)
                         job.leads_scraped, job.leads_found = scraped_count, new_count
-                        job.progress = min(95, 10 + 85 * scraped_count / len(urls[:max_results]))
+                        job.progress = min(50, 10 + 40 * scraped_count / len(urls[:max_results]))
                         db.commit()
-                        if lead.website:
-                            enrichment = await crawl_website(lead.website)
-                            if not await _job_allows_work(db, job_id): return
-                            apply_crawl(lead, enrichment)
-                        else: lead.crawl_status = 'no_website'
-                        db.commit()
+                        if is_new or lead.research_status != 'completed':
+                            research_queue.append(lead.id)
+                        if not await _job_allows_work(db, job_id): return
                     except Exception as exc:
                         db.rollback()
                         errors += 1
                         print('[Scraper] Listing failed:', type(exc).__name__)
                 if not scraped_count: raise RuntimeError('Place pages were found but could not be read. Check Google access and retry.')
+                research_queue = list(dict.fromkeys(research_queue))
+                semaphore = asyncio.Semaphore(3)
+                research_done = 0
+
+                async def enrich_one(lead_id):
+                    nonlocal research_done
+                    async with semaphore:
+                        while True:
+                            with SessionLocal() as state_db:
+                                state_job = state_db.get(ScrapeJob, job_id)
+                                if not state_job or state_job.status in {'cancelled', 'cancel_requested'}:
+                                    return
+                                paused = state_job.status == 'paused'
+                            if not paused:
+                                break
+                            await asyncio.sleep(1)
+                        try:
+                            with SessionLocal() as research_db:
+                                research_lead = research_db.get(Lead, lead_id)
+                                if research_lead and research_lead.research_status != 'completed':
+                                    await enrich_lead(research_lead, research_db, website_crawler=crawl_website,
+                                                      qualified_mode=(mode == 'qualified'))
+                            research_done += 1
+                            with SessionLocal() as progress_db:
+                                current = progress_db.get(ScrapeJob, job_id)
+                                if current and current.status != 'cancelled':
+                                    current.progress = min(95, 50 + 45 * research_done / max(len(research_queue), 1))
+                                    progress_db.commit()
+                        except Exception as exc:
+                            print('[Scraper] Research failed:', type(exc).__name__)
+
+                await asyncio.gather(*(enrich_one(lead_id) for lead_id in research_queue))
                 db.expire_all()
                 job = db.get(ScrapeJob, job_id)
                 if job.status != 'cancelled':
                     job.status, job.progress = 'completed', 100
+                    completed_query = db.query(Lead).filter_by(scrape_job_id=job_id, research_status='completed')
+                    if mode == 'qualified':
+                        completed_query = completed_query.filter(Lead.qualification_status == 'qualified')
+                    new_count = completed_query.count()
                     job.leads_scraped, job.leads_found = scraped_count, new_count
                     job.error_message = f'{errors} place pages could not be extracted; saved listings retained.' if errors else None
                     job.completed_at = datetime.datetime.utcnow()

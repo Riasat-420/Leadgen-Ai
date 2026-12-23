@@ -30,7 +30,7 @@ async function loadQuickTargets() {
   const el = document.getElementById('quick-targets');
 
   try {
-    const targets = await API.getTargets();
+    const targets = (await API.getTargets()).filter(t => !t.platform || t.platform === 'google_maps');
 
     // Group by platform
     const groups = {};
@@ -92,49 +92,8 @@ function fillScrapeForm(category, city, country) {
   showScrapeTab('google_maps');
 }
 
-function fillPlatformForm(platform, keyword) {
-  // Uncheck all checkboxes first
-  document.querySelectorAll('.scrape-platform-cb').forEach(cb => cb.checked = false);
-  // Check the one corresponding to the platform
-  const cb = document.querySelector(`.scrape-platform-cb[value="${platform}"]`);
-  if (cb) cb.checked = true;
-  
-  document.getElementById('platform-keyword').value = keyword;
-  const cityEl = document.getElementById('platform-city');
-  if (cityEl) cityEl.value = 'Remote';
-  const countryEl = document.getElementById('platform-country');
-  if (countryEl) countryEl.value = 'Global';
-  const budgetEl = document.getElementById('platform-budget');
-  if (budgetEl) budgetEl.value = 'any';
-  showScrapeTab('platform');
-}
+function showScrapeTab() { document.getElementById('gm-form')?.style.removeProperty('display'); }
 
-// ── Tab switching (Google Maps vs Platform) ───────────────
-let _activeScrapeTab = 'google_maps';
-
-function showScrapeTab(tab) {
-  _activeScrapeTab = tab;
-  const gmTab = document.getElementById('gm-tab');
-  const plTab = document.getElementById('platform-tab');
-  const gmForm = document.getElementById('gm-form');
-  const plForm = document.getElementById('platform-form');
-
-  if (!gmTab || !plTab) return;
-
-  if (tab === 'google_maps') {
-    gmTab.classList.add('active');
-    plTab.classList.remove('active');
-    gmForm.style.display = 'block';
-    plForm.style.display = 'none';
-  } else {
-    plTab.classList.add('active');
-    gmTab.classList.remove('active');
-    plForm.style.display = 'block';
-    gmForm.style.display = 'none';
-  }
-}
-
-// ── Start Google Maps scrape ──────────────────────────────
 async function startScrape() {
   const category   = document.getElementById('scrape-category').value.trim();
   const keywords   = document.getElementById('scrape-keywords').value.trim();
@@ -154,11 +113,12 @@ async function startScrape() {
 
   try {
     const provider = document.getElementById('maps-provider').value;
+    const mode = document.getElementById('maps-mode')?.value || 'qualified';
     if (maxResults < 1 || maxResults > 100) throw new Error('Choose 1 to 100 results');
-    const res = await API.startScrape({ category, keywords, city, country, max_results: maxResults, provider });
+    const res = await API.startScrape({ category, keywords, city, country, max_results: maxResults, provider, mode });
     _activeJobId = res.job_id;
     const qStr = keywords ? `${category} ${keywords} in ${city}` : `${category} in ${city}`;
-    toast(`Scrape started for "${qStr}"`, 'success');
+    toast(`${mode === 'qualified' ? 'Qualified batch' : 'Research batch'} started for "${qStr}"`, 'success');
     showActiveJob(res.job_id, qStr, 'google_maps');
     startPolling(res.job_id);
   } catch (e) {
@@ -171,82 +131,6 @@ async function startScrape() {
 }
 
 // ── Start Platform scrape ─────────────────────────────────
-async function startPlatformScrape() {
-  const checkedBoxes = document.querySelectorAll('.scrape-platform-cb:checked');
-  const platforms = [...checkedBoxes].map(cb => cb.value);
-  const keyword    = document.getElementById('platform-keyword').value.trim();
-  const maxResults = parseInt(document.getElementById('platform-max').value) || 30;
-  
-  const cityEl = document.getElementById('platform-city');
-  const countryEl = document.getElementById('platform-country');
-  const city = cityEl ? cityEl.value.trim() || 'Remote' : 'Remote';
-  const country = countryEl ? countryEl.value.trim() || 'Global' : 'Global';
-  const budgetEl = document.getElementById('platform-budget');
-  const budgetRange = budgetEl ? budgetEl.value : 'any';
-
-  if (platforms.length === 0) {
-    toast('Select at least one platform to scrape', 'warning');
-    return;
-  }
-  if (!keyword) {
-    toast('Enter a keyword to search', 'warning');
-    return;
-  }
-
-  const btn = document.getElementById('platform-scrape-btn');
-  btn.disabled = true;
-  btn.innerHTML = '<i data-lucide="loader" style="width:14px;height:14px;display:inline-block;vertical-align:middle;animation:spin 1s infinite linear;"></i> Starting...';
-  if (window.lucide) lucide.createIcons();
-
-  toast(`Launching scraper for ${platforms.length} platforms...`, 'info');
-
-  try {
-    let lastJobId = null;
-    let successCount = 0;
-    
-    // Launch parallel requests to the FastAPI backend scraper router
-    for (const p of platforms) {
-      try {
-        const res = await API.startPlatformScrape({
-          platform: p,
-          keyword,
-          max_results: maxResults,
-          city,
-          country,
-          budget_range: budgetRange
-        });
-        lastJobId = res.job_id;
-        successCount++;
-      } catch (err) {
-        console.error(`Failed to launch scrape for ${p}:`, err);
-      }
-    }
-    
-    if (successCount > 0) {
-      _activeJobId = lastJobId;
-      toast(`Launched scrapers for ${successCount}/${platforms.length} platforms!`, 'success');
-      const activePlatform = platforms[platforms.length - 1];
-      
-      let locsLabel = '';
-      if (city !== 'Remote') locsLabel += city;
-      if (country !== 'Global') locsLabel += (locsLabel ? ', ' : '') + country;
-      const queryLabel = locsLabel ? `[Multi] ${keyword} (${locsLabel})` : `[Multi] ${keyword}`;
-      
-      showActiveJob(lastJobId, queryLabel, activePlatform);
-      startPolling(lastJobId);
-    } else {
-      throw new Error('All platform scrape requests failed');
-    }
-  } catch (e) {
-    toast(e.message, 'error');
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = '<i data-lucide="play" style="width:14px;height:14px;vertical-align:middle;margin-right:4px;"></i> Start Scraping Platforms';
-    if (window.lucide) lucide.createIcons();
-  }
-}
-
-// ── Active job UI ─────────────────────────────────────────
 function showActiveJob(jobId, query, platform) {
   document.getElementById('job-idle-view').style.display = 'none';
   document.getElementById('job-active-view').style.display = 'flex';

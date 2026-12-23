@@ -4,17 +4,25 @@ Providers return a common shape so Apify, Firecrawl, and local open-source
 scrapers can be swapped without changing the lead database or Gemini prompts.
 """
 import httpx
-from config import FIRECRAWL_API_KEY, FIRECRAWL_BASE_URL, FIRECRAWL_LOCAL
-from scrapers.site_crawler import crawl_website
+import asyncio
+import random
+from bs4 import BeautifulSoup
+from urllib.parse import quote, urlsplit
+from config import FIRECRAWL_API_KEY, FIRECRAWL_BASE_URL, FIRECRAWL_LOCAL, SCRAPE_DELAY_MIN, SCRAPE_DELAY_MAX, SCRAPE_PROXY
+from scrapers.site_crawler import crawl_website, parse_page
+
 
 
 def provider_status() -> list[dict]:
     from scrapers.jobspy_adapter import available as jobspy_available
+    from database import get_setting
+    apify_configured = bool(get_setting("apify_default_connection", "")) or bool(__import__('os').getenv("APIFY_API_TOKEN", ""))
     return [
-        {"id": "apify", "enabled": bool(__import__('os').getenv("APIFY_API_TOKEN", "")),
-         "kind": "cloud", "capabilities": ["maps", "search", "actors"]},
+        {"id": "apify", "enabled": apify_configured,
+         "kind": "optional_paid", "capabilities": ["maps", "search", "actors"]},
         {"id": "firecrawl", "enabled": bool(FIRECRAWL_API_KEY) or FIRECRAWL_LOCAL,
-         "kind": "cloud", "capabilities": ["search", "website_extract"]},
+         "kind": "local" if FIRECRAWL_LOCAL else "optional_paid" if FIRECRAWL_API_KEY else "local_fallback",
+         "capabilities": ["website_extract"] + (["search"] if FIRECRAWL_API_KEY and not FIRECRAWL_LOCAL else [])},
         {"id": "local", "enabled": True, "kind": "open_source",
          "capabilities": ["maps", "website_extract", "html", "structured_data"]},
         {"id": "jobspy", "enabled": jobspy_available(), "kind": "open_source",
@@ -28,26 +36,62 @@ async def firecrawl_scrape(url: str) -> dict:
     headers = {"Content-Type": "application/json"}
     if FIRECRAWL_API_KEY:
         headers["Authorization"] = f"Bearer {FIRECRAWL_API_KEY}"
-    payload = {"url": url, "formats": ["markdown", "html"], "onlyMainContent": True}
-    async with httpx.AsyncClient(timeout=45) as client:
+    payload = {"url": url, "formats": ["markdown", "html"], "onlyMainContent": False}
+    async with httpx.AsyncClient(timeout=15,
+                                 proxy=(SCRAPE_PROXY or None) if not FIRECRAWL_LOCAL else None) as client:
         route = "/v2/scrape" if FIRECRAWL_LOCAL else "/v1/scrape"
-        response = await client.post(f"{FIRECRAWL_BASE_URL}{route}", headers=headers, json=payload)
-        response.raise_for_status()
-        data = response.json().get("data", response.json())
+        async def scrape_page(target: str):
+            response = await client.post(f"{FIRECRAWL_BASE_URL}{route}", headers=headers,
+                                         json={**payload, "url": target})
+            response.raise_for_status()
+            body = response.json()
+            return body.get("data", body)
+
+        first = await scrape_page(url)
+        first_html = first.get("html", "") or ""
+        first_parsed = parse_page(first_html, url) if first_html else {
+            "emails": [], "phones": [], "socials": [], "people": [], "links": [],
+            "title": "", "description": "", "text": "", "has_contact_form": False,
+        }
+        domain = (urlsplit(url).hostname or "").removeprefix("www.").lower()
+        targets = []
+        for link in first_parsed["links"]:
+            parts = urlsplit(link)
+            if parts.scheme in {"http", "https"} and (parts.hostname or "").removeprefix("www.").lower() == domain:
+                if link not in targets and link != url:
+                    targets.append(link)
+            if len(targets) >= 4:
+                break
+        pages = [(url, first, first_parsed)]
+        for target in targets:
+            await asyncio.sleep(random.uniform(SCRAPE_DELAY_MIN, SCRAPE_DELAY_MAX))
+            data = await scrape_page(target)
+            html = data.get("html", "") or ""
+            if html:
+                pages.append((target, data, parse_page(html, target)))
+    parsed = first_parsed
+    for _, _, page in pages[1:]:
+        for key in ("emails", "phones", "socials", "people"):
+            parsed[key].extend(value for value in page[key] if value not in parsed[key])
+    page_records = []
+    for target, data, page in pages:
+        page_records.append({"url": target, **{key: value for key, value in page.items() if key != "links"}})
     return {"provider": "firecrawl", "status": "completed", "url": url,
-            "markdown": data.get("markdown", ""), "html": data.get("html", ""),
-            "metadata": data.get("metadata", {})}
+            "pages": page_records,
+            **{key: parsed.get(key, []) for key in ("emails", "phones", "socials", "people")},
+            "markdown": first.get("markdown", ""), "html": first_html,
+            "metadata": first.get("metadata", {}), "errors": []}
 
 
 async def firecrawl_search(query: str, limit: int = 10) -> list[dict]:
     if FIRECRAWL_LOCAL:
-        raise RuntimeError("Firecrawl Local does not provide its own search index; use Apify fallback")
+        raise RuntimeError("Firecrawl Local does not provide its own search index; use the free public-search provider")
     if not FIRECRAWL_API_KEY and not FIRECRAWL_LOCAL:
         raise RuntimeError("FIRECRAWL_API_KEY is not configured")
     headers = {"Content-Type": "application/json"}
     if FIRECRAWL_API_KEY:
         headers["Authorization"] = f"Bearer {FIRECRAWL_API_KEY}"
-    async with httpx.AsyncClient(timeout=45) as client:
+    async with httpx.AsyncClient(timeout=15, proxy=SCRAPE_PROXY or None) as client:
         response = await client.post(f"{FIRECRAWL_BASE_URL}/v1/search", headers=headers,
                                      json={"query": query, "limit": min(limit, 100)})
         response.raise_for_status()
@@ -55,15 +99,53 @@ async def firecrawl_search(query: str, limit: int = 10) -> list[dict]:
     return data.get("data", data.get("results", [])) or []
 
 
+async def duckduckgo_search(query: str, limit: int = 10) -> list[dict]:
+    """Small public-search fallback used when cloud search is unavailable.
+
+    This reads DuckDuckGo's public HTML results only. It does not log in to or
+    bypass LinkedIn, Indeed, Glassdoor, or social-media access controls.
+    """
+    url = "https://html.duckduckgo.com/html/?q=" + quote(query)
+    async with httpx.AsyncClient(timeout=5, follow_redirects=True, proxy=SCRAPE_PROXY or None,
+                                 headers={"User-Agent": "LeadGen-AI research bot/1.0"}) as client:
+        response = await client.get(url)
+        response.raise_for_status()
+    soup = BeautifulSoup(response.text, "lxml")
+    results = []
+    for item in soup.select(".result")[:limit]:
+        anchor = item.select_one(".result__a")
+        snippet = item.select_one(".result__snippet")
+        if not anchor:
+            continue
+        results.append({
+            "title": anchor.get_text(" ", strip=True),
+            "url": anchor.get("href"),
+            "snippet": snippet.get_text(" ", strip=True) if snippet else "",
+        })
+    return results
+
+
+async def public_search(query: str, limit: int = 10) -> dict:
+    """Search free public web results only; paid services are never an implicit fallback."""
+    errors = []
+    try:
+        results = await duckduckgo_search(query, limit)
+        if results:
+            return {"provider": "duckduckgo", "results": results, "errors": errors}
+    except Exception as exc:
+        errors.append({"provider": "duckduckgo", "error": type(exc).__name__})
+    return {"provider": None, "results": [], "errors": errors}
+
+
 async def crawl_with_fallback(url: str) -> dict:
     """Prefer Firecrawl when configured, otherwise use the local safe crawler."""
     errors = []
-    if FIRECRAWL_API_KEY:
+    if FIRECRAWL_API_KEY or FIRECRAWL_LOCAL:
         try:
             return await firecrawl_scrape(url)
         except Exception as exc:
             errors.append({"provider": "firecrawl", "error": type(exc).__name__})
-    local = await crawl_website(url)
+    local = await crawl_website(url, max_pages=3, budget=15)
     local["provider"] = "local"
     local["fallback_errors"] = errors
     return local

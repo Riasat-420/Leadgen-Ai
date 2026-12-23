@@ -8,7 +8,15 @@ import asyncio
 import httpx
 from fastapi import HTTPException
 from database import SessionLocal, ScrapeJob, Lead, get_setting
-from scrapers.site_crawler import crawl_website, apply_crawl, normalise_phone
+from scrapers.site_crawler import normalise_phone
+from scrapers.providers import crawl_with_fallback
+from research.pipeline import enrich_lead
+from config import SCRAPE_PROXY
+
+
+async def crawl_website(url):
+    """Compatibility hook plus provider-aware website crawler."""
+    return await crawl_with_fallback(url)
 
 
 def credentials():
@@ -27,7 +35,7 @@ def request(token, path, method="GET", timeout=15, **kwargs):
         try:
             res = httpx.request(method, "https://api.apify.com/v2/" + path,
                                 headers={"Authorization": "Bearer " + token},
-                                timeout=timeout, **kwargs)
+                                timeout=timeout, proxy=SCRAPE_PROXY or None, **kwargs)
             if res.is_success:
                 return res.json()
             if res.status_code in (401, 403, 402):
@@ -35,6 +43,12 @@ def request(token, path, method="GET", timeout=15, **kwargs):
                     raise HTTPException(403, "Apify usage limit reached. Check Billing in Apify Console.")
                 raise HTTPException(403, "Check the Apify token and Actor permissions in Settings.")
             detail = f"Apify returned HTTP {res.status_code}."
+            if res.status_code == 400:
+                try:
+                    body = res.json()
+                    detail = body.get("error", {}).get("message") or detail
+                except (ValueError, AttributeError):
+                    pass
             if res.status_code not in (429, 500, 502, 503, 504):
                 raise HTTPException(502, detail)
         except (httpx.RequestError, ValueError) as exc:
@@ -60,7 +74,7 @@ def launch(query, country, limit):
     return token, run["id"]
 
 
-def collect(job_id, token, run_id, limit):
+def collect(job_id, token, run_id, limit, mode='qualified'):
     path = "actor-runs/" + run_id
     with SessionLocal() as db:
         job = db.get(ScrapeJob, job_id)
@@ -105,8 +119,9 @@ def collect(job_id, token, run_id, limit):
                 if lead:
                     if not lead.website and item.get('website'):
                         lead.website=item['website']
-                    if lead.website:
-                        apply_crawl(lead, asyncio.run(crawl_website(lead.website)))
+                    if lead.research_status != 'completed':
+                        asyncio.run(enrich_lead(lead, db, website_crawler=crawl_website,
+                                               qualified_mode=(mode == 'qualified')))
                         db.commit()
                     db.refresh(job)
                     if job.status == 'cancelled': return
@@ -117,7 +132,8 @@ def collect(job_id, token, run_id, limit):
                             address=address, phone=normalise_phone(item.get("phoneUnformatted") or item.get("phone"),job.country or ''),
                             website=website, has_website=bool(website), maps_url=item.get("url"),
                             google_rating=item.get("totalScore"), review_count=item.get("reviewsCount"),
-                            source="google_maps", scrape_job_id=job_id)
+                            source="google_maps", scrape_job_id=job_id,
+                            status="researching", research_status="researching")
                 db.add(lead)
                 db.commit()
                 found += 1
@@ -126,15 +142,17 @@ def collect(job_id, token, run_id, limit):
                 job.leads_scraped, job.leads_found = scraped, found
                 job.progress = min(95, 50 + 45*scraped/max(len(items),1))
                 db.commit()
-                if website:
-                    apply_crawl(lead, asyncio.run(crawl_website(website)))
-                else:
-                    lead.crawl_status='no_website'
+                asyncio.run(enrich_lead(lead, db, website_crawler=crawl_website,
+                                       qualified_mode=(mode == 'qualified')))
                 db.commit()
                 db.refresh(job)
                 if job.status == 'cancelled': return
             if not scraped:
                 raise HTTPException(502, "Apify returned no usable listings. Check the search and usage limit.")
+            completed_query = db.query(Lead).filter_by(scrape_job_id=job_id, research_status='completed')
+            if mode == 'qualified':
+                completed_query = completed_query.filter(Lead.qualification_status == 'qualified')
+            found = completed_query.count()
             job.leads_scraped, job.leads_found = scraped, found
             job.status, job.progress = "completed", 100
             job.completed_at = datetime.datetime.utcnow()

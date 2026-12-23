@@ -3,14 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LeadGen AI — Smart Outreach Automation</title>
-  <meta name="description" content="AI-powered lead generation and outreach automation system for Dubai real estate and Montreal restaurants." />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+  <title>Leadgen — Business Research</title>
+  <meta name="description" content="Research businesses, verify decision makers, and review qualified leads." />
   <!-- Lucide Icons — clean 2D line icons -->
   <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
   <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/brand.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -22,13 +20,12 @@
       <i data-lucide="zap"></i>
     </div>
     <div>
-      <div class="logo-title">LeadGen AI</div>
-      <div class="logo-sub">Outreach Automation</div>
+      <div class="logo-title">Leadgen</div>
+      <div class="logo-sub">Business Research</div>
     </div>
   </div>
 
   <nav class="sidebar-nav">
-    <a href="/verify.html" class="api-docs-link"><span>Import &amp; Verify</span></a>
     <a href="#" class="nav-item active" data-view="dashboard" id="nav-dashboard">
       <span class="nav-icon"><i data-lucide="layout-dashboard"></i></span>
       <span>Dashboard</span>
@@ -310,9 +307,9 @@
             <button class="scraper-tab active" id="gm-tab" onclick="showScrapeTab('google_maps')">
               <i data-lucide="map-pin"></i> Google Maps
             </button>
-            <button class="scraper-tab" id="platform-tab" onclick="showScrapeTab('platform')">
-              <i data-lucide="briefcase"></i> Platforms
-            </button>
+            <a class="scraper-tab import-verify-tab" href="/verify.html">
+              <i data-lucide="file-check-2"></i> Import &amp; Verify
+            </a>
           </div>
         </div>
         <div class="scraper-form" style="padding:20px;">
@@ -341,72 +338,26 @@
             <div class="form-group">
               <label class="form-label" for="maps-provider">Google Maps provider</label>
               <select id="maps-provider" class="form-input">
+                <option value="auto" selected>Auto (local first, no Apify credits)</option>
                 <option value="apify">Apify (uses account credits)</option>
-                <option value="local">Local Playwright</option>
+                <option value="local">Local Playwright + built-in website crawler</option>
               </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="maps-mode">Batch mode</label>
+              <select id="maps-mode" class="form-input">
+                <option value="qualified" selected>Complete qualified leads (default)</option>
+                <option value="research">Research-only batch</option>
+              </select>
+              <div style="font-size:11px;color:var(--text-3);margin-top:6px;line-height:1.4">
+                Qualified mode requires a named decision-maker, job title, and public source URL. Leads without verifiable details stay in review.
+              </div>
             </div>
             <button class="btn btn-primary btn-full" id="scrape-btn" onclick="startScrape()">
               <i data-lucide="play"></i> Start Scraping
             </button>
           </div>
 
-          <!-- Platform form (Upwork / Freelancer / LinkedIn / Fiverr Checkboxes) -->
-          <div id="platform-form" style="display:none">
-            <div class="form-group">
-              <label class="form-label" style="margin-bottom:8px;display:block;">Select Platforms (Check one or more)</label>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-                <label style="display:flex;align-items:center;gap:8px;background:rgba(0,0,0,0.15);border:1px solid var(--border);padding:8px 12px;border-radius:6px;cursor:pointer;font-size:12.5px;font-weight:500;margin:0;">
-                  <input type="checkbox" class="scrape-platform-cb" value="upwork" checked style="margin:0;width:14px;height:14px;accent-color:var(--primary);" />
-                  <span>Upwork Jobs</span>
-                </label>
-                <label style="display:flex;align-items:center;gap:8px;background:rgba(0,0,0,0.15);border:1px solid var(--border);padding:8px 12px;border-radius:6px;cursor:pointer;font-size:12.5px;font-weight:500;margin:0;">
-                  <input type="checkbox" class="scrape-platform-cb" value="freelancer" checked style="margin:0;width:14px;height:14px;accent-color:var(--primary);" />
-                  <span>Freelancer Projects</span>
-                </label>
-                <label style="display:flex;align-items:center;gap:8px;background:rgba(0,0,0,0.15);border:1px solid var(--border);padding:8px 12px;border-radius:6px;cursor:pointer;font-size:12.5px;font-weight:500;margin:0;">
-                  <input type="checkbox" class="scrape-platform-cb" value="linkedin" style="margin:0;width:14px;height:14px;accent-color:var(--primary);" />
-                  <span>LinkedIn Pages</span>
-                </label>
-                <label style="display:flex;align-items:center;gap:8px;background:rgba(0,0,0,0.15);border:1px solid var(--border);padding:8px 12px;border-radius:6px;cursor:pointer;font-size:12.5px;font-weight:500;margin:0;">
-                  <input type="checkbox" class="scrape-platform-cb" value="fiverr" style="margin:0;width:14px;height:14px;accent-color:var(--primary);" />
-                  <span>Fiverr Sellers</span>
-                </label>
-              </div>
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
-              <div class="form-group" style="margin:0;">
-                <label class="form-label" for="platform-city">Target City</label>
-                <input type="text" id="platform-city" class="form-input" placeholder="e.g. Montreal, Dubai, Remote" value="Remote" />
-              </div>
-              <div class="form-group" style="margin:0;">
-                <label class="form-label" for="platform-country">Target Country</label>
-                <input type="text" id="platform-country" class="form-input" placeholder="e.g. Canada, UAE, Global" value="Global" />
-              </div>
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="platform-keyword">Search Keyword</label>
-              <input type="text" id="platform-keyword" class="form-input" placeholder="e.g. web design, SEO, WordPress" />
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
-              <div class="form-group" style="margin:0;">
-                <label class="form-label" for="platform-budget">Budget Target</label>
-                <select id="platform-budget" class="form-input filter-select" style="width:100%;">
-                  <option value="any">Any Budget</option>
-                  <option value="low">Low ($50 - $250)</option>
-                  <option value="medium">Medium ($250 - $1000)</option>
-                  <option value="high">High ($1000 - $3000)</option>
-                  <option value="enterprise">Enterprise ($3000+)</option>
-                </select>
-              </div>
-              <div class="form-group" style="margin:0;">
-                <label class="form-label" for="platform-max">Max Results (Per Platform)</label>
-                <input type="number" id="platform-max" class="form-input" value="30" min="5" max="100" style="margin:0;" />
-              </div>
-            </div>
-            <button class="btn btn-primary btn-full" id="platform-scrape-btn" onclick="startPlatformScrape()">
-              <i data-lucide="play"></i> Start Scraping Platforms
-            </button>
-          </div>
         </div>
       </div>
 

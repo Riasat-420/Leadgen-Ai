@@ -141,6 +141,8 @@ def review(record_id:int,body:Review,db:Session=Depends(get_db)):
             fields[k]=service.evidence(value,str(v['source_url']),str(v['evidence_snippet']),'human_review')
         if not all(fields.get(k,{}).get('value') for k in ('company_name','website','town')):
             raise HTTPException(400,'Approve company name, website and town with evidence first.')
+        if not all(fields.get(k,{}).get('value') for k in ('person_name','person_role')):
+            raise HTTPException(400,'A decision-maker name and role with public evidence are required before approval.')
         if any(k in fields for k in ('named_work_email','direct_work_phone')) and not fields.get('person_name',{}).get('value'):
             raise HTTPException(400,'Named contacts require an evidenced person name.')
         if fields.get('direct_work_phone',{}).get('value') and fields['direct_work_phone']['value']==fields.get('company_phone',{}).get('value'):

@@ -49,6 +49,9 @@ class Lead(Base):
     enrichment_data = Column(Text)
     enrichment_confidence = Column(Float)
     research_sources = Column(Text)
+    research_status = Column(String, default="pending", index=True)  # pending|researching|completed|blocked
+    research_checks = Column(Text)
+    research_completed_at = Column(DateTime)
 
     # Google Maps data
     google_rating = Column(Float)

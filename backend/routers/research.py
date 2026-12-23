@@ -1,11 +1,12 @@
 """Research-provider health and website enrichment endpoints."""
 import json
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query
 from sqlalchemy.orm import Session
 
-from database import get_db, Lead
+from database import get_db, Lead, ScrapeJob
 from scrapers.providers import provider_status, crawl_with_fallback
 from research.normalization import identity_keys
+from research.pipeline import process_pending_leads, process_job_leads
 
 router = APIRouter(prefix="/api/research", tags=["research"])
 
@@ -13,6 +14,27 @@ router = APIRouter(prefix="/api/research", tags=["research"])
 @router.get("/providers")
 def providers():
     return {"providers": provider_status(), "mode": "research-only"}
+
+
+@router.post("/backfill")
+def backfill_research(background_tasks: BackgroundTasks,
+                      limit: int = Query(100, ge=1, le=1000)):
+    """Run the mandatory research pass for older leads not yet enriched."""
+    background_tasks.add_task(process_pending_leads, limit)
+    return {"status": "started", "limit": limit,
+            "message": "Pending leads are being researched and will appear in the feed when complete."}
+
+
+@router.post("/jobs/{job_id}/backfill")
+def backfill_job_research(job_id: int, background_tasks: BackgroundTasks,
+                          force: bool = Query(False), db: Session = Depends(get_db)):
+    """Retry failed research for one job, or refresh all its leads when forced."""
+    job = db.get(ScrapeJob, job_id)
+    if not job:
+        raise HTTPException(404, "Scrape job not found")
+    background_tasks.add_task(process_job_leads, job_id,
+                              json.loads(job.task_payload or '{}').get('mode') == 'qualified', force)
+    return {"status": "started", "job_id": job_id, "force": force}
 
 
 @router.get("/dedupe")
