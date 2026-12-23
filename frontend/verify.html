@@ -86,7 +86,7 @@
       <label for="review-identity">Identity corrections <small>JSON, used when verifying again</small></label><textarea id="review-identity" rows="5"></textarea>
       <label for="review-fields">Supported fields <small>Each field needs value, source URL and evidence snippet</small></label><textarea id="review-fields" rows="8"></textarea>
       <details class="field-help"><summary>Allowed fields</summary><p>company_name, company_number, website, town, company_phone, general_email, person_name, person_role, named_work_email, direct_work_phone, linkedin_profile</p></details>
-      <label for="review-note">Review note <small>required</small></label><input id="review-note" placeholder="What source did you check?">
+      <label for="review-note">Review note <small>required · at least 3 characters for every action</small></label><input id="review-note" placeholder="e.g. Checked official company team page">
       <label for="duplicate-id">Canonical record ID <small>only for marking a duplicate</small></label><input id="duplicate-id" type="number" min="1" placeholder="Record ID">
       <div class="dialog-actions"><button data-action="verify" class="btn btn-secondary">Verify again</button><button data-action="approve" class="btn btn-primary">Approve evidence</button><button data-action="duplicate" class="btn btn-secondary">Mark duplicate</button><button data-action="reject" class="btn btn-secondary">Reject</button></div>
       <p id="review-error" role="alert"></p>

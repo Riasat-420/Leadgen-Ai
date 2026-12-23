@@ -47,8 +47,10 @@ async function load(){
 }
 function review(r){activeRecord=r.id;el('review-title').textContent=`#${r.id} ${r.identity.company_name}`;el('review-evidence').textContent=JSON.stringify(r.result,null,2);el('review-identity').value=JSON.stringify(r.identity,null,2);el('review-fields').value=JSON.stringify(r.result.fields||{},null,2);el('review-note').value='';el('duplicate-id').value=r.duplicate_of||'';el('review-error').textContent='';el('review-dialog').showModal();}
 document.querySelectorAll('[data-action]').forEach(button=>button.onclick=async()=>{
+  const note=el('review-note').value.trim();
+  if(note.length<3){el('review-error').textContent='Add a short review note (at least 3 characters) before saving this action.';el('review-note').focus();return;}
   button.disabled=true;
-  try{await request(`/records/${activeRecord}/review`,{action:button.dataset.action,note:el('review-note').value,fields:JSON.parse(el('review-fields').value),identity:JSON.parse(el('review-identity').value),duplicate_of:el('duplicate-id').value?Number(el('duplicate-id').value):null});el('review-dialog').close();await load();message('Review saved.');}
+  try{await request(`/records/${activeRecord}/review`,{action:button.dataset.action,note,fields:JSON.parse(el('review-fields').value),identity:JSON.parse(el('review-identity').value),duplicate_of:el('duplicate-id').value?Number(el('duplicate-id').value):null});el('review-dialog').close();await load();message('Review saved.');}
   catch(e){el('review-error').textContent=e.message;}finally{button.disabled=false;}
 });
 el('close').onclick=()=>el('review-dialog').close();el('refresh').onclick=()=>guarded(()=>batches());el('batches').onchange=()=>guarded(load);
