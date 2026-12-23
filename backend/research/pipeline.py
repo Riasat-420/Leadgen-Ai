@@ -299,11 +299,14 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
             lead.opportunities = json.dumps(analysis.get('opportunities', []), ensure_ascii=False)
             lead.pitch_angle = analysis.get('pitch_angle', '')
             lead.ai_analysis = json.dumps(_json_safe(analysis), ensure_ascii=False)
-            checks['gemini'] = {'status': 'completed', 'confidence': lead.enrichment_confidence}
+            checks['gemini'] = {'status': 'completed' if analysis.get('analysis_status') != 'failed' else 'failed',
+                                'confidence': lead.enrichment_confidence,
+                                'model': analysis.get('model'),
+                                'error': analysis.get('analysis_error')}
         else:
             checks['gemini'] = {'status': 'not_configured'}
 
-        _pitch_notes(lead, checks, analysis if gemini_key else None)
+        _pitch_notes(lead, checks, analysis if gemini_key and checks['gemini'].get('status') == 'completed' else None)
 
         _append_sources(lead, source_urls)
         checks['qualification'] = _auto_qualify(lead, checks, qualified_mode)

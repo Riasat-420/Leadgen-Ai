@@ -157,7 +157,7 @@ Copy `.env.example` to `.env` and set only the services you intend to use. Never
 ```env
 GEMINI_API_KEY=your_gemini_api_key
 GEMINI_MODEL=gemini-3.8-flash
-GEMINI_FALLBACK_MODELS=gemini-3.8-flash,gemini-3.0-flash,gemini-2.5-flash,gemini-1.5-flash
+GEMINI_FALLBACK_MODELS=gemini-3.5-flash-lite
 ```
 
 Gemini is not required for research or installation. It is a paid external API. To add the optional integration, install `requirements-optional-ai.txt`, then configure the key in Settings or `.env`.

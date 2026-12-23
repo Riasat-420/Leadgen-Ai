@@ -21,7 +21,7 @@ GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 GEMINI_FALLBACK_MODELS: list[str] = [
     value.strip() for value in os.getenv(
         "GEMINI_FALLBACK_MODELS",
-        "gemini-3.8-flash,gemini-3.0-flash,gemini-2.5-flash,gemini-1.5-flash",
+        "gemini-3.5-flash-lite",
     ).split(",") if value.strip()
 ]
 ENABLE_OUTREACH: bool = os.getenv("ENABLE_OUTREACH", "false").lower() in {"1", "true", "yes"}
