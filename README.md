@@ -55,7 +55,7 @@ The application exposes provider status at `/api/research/providers`.
 | Playwright + Chromium | Yes | Local Google Maps discovery | Chromium installed by the one-command installer; public network access |
 | HTTPX + BeautifulSoup crawler | Yes | Website pages, contacts, social links, and structured people data | Public website access; no API key |
 | JobSpy | Yes | Public job-board checks | No API key; target sites may block automated requests |
-| Firecrawl Local | Optional | Self-hosted website crawling | Installed and run separately; core Leadgen works without it |
+| Firecrawl Local | Optional | Self-hosted website crawling | `start.bat` starts the local user install when available; core Leadgen works without it |
 | Apify, Gemini, Firecrawl Cloud | Optional adapters | External services | Not used in the default workflow; some uses may incur charges |
 
 The default `Auto` Maps option always uses local Playwright and never falls back to a paid actor. Public search uses free public sources only. Paid integrations are opt-in and are not required to install or run Leadgen.
@@ -76,13 +76,25 @@ Verify it before using the provider:
 Invoke-RestMethod "http://127.0.0.1:3002/health"
 ```
 
-The expected response reports `status: ok` and `engine: firecrawl-local`. The LeadGen server and Firecrawl Local are separate processes; both must be running. If installed by the user-level Windows build, start it with:
+The expected response reports `status: ok` and `engine: firecrawl-local`. The LeadGen server and Firecrawl Local are separate processes. On Windows, `start.bat` starts both when Firecrawl Local is installed at the user-level path below. Use `stop.bat` to stop both before restarting with refreshed code. To start Firecrawl Local manually:
 
 ```powershell
 & "$env:LOCALAPPDATA\firecrawl-local\firecrawl-local.exe" serve --port 3002
 ```
 
 Google Maps **Auto** mode uses local Playwright for discovery. Website enrichment uses Firecrawl Local only when explicitly enabled; otherwise it uses the built-in Python crawler. Firecrawl Local does not provide Google Maps search.
+
+### Real estate agent research
+
+Batch enrichment and individual decision-maker searches use free public search results for estate agencies. US searches include indexed Realtor.com profile links. UK searches look for agency team pages. A profile alone does not establish a management role. Search indexes can omit profiles or return no results.
+
+For a standalone search, run these commands from the project directory in PowerShell. The output is JSON for review and does not create database records.
+
+```powershell
+Set-Location backend
+..\.venv313\Scripts\python.exe -m scrapers.estate_agents "Austin TX" --country US
+..\.venv313\Scripts\python.exe -m scrapers.estate_agents Glasgow --country UK
+```
 
 ## Requirements
 

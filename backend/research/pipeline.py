@@ -17,6 +17,7 @@ from config import RESEARCH_GATE_ENABLED, RESEARCH_GATE_REQUIRE_GEMINI, RESEARCH
 from database import Lead, ScrapeJob, SessionLocal, get_setting
 from scrapers.jobspy_adapter import available as jobspy_available, scrape as scrape_jobspy
 from scrapers.providers import crawl_with_fallback, public_search
+from scrapers.estate_agents import is_agency, search_agents, match_manager
 from scrapers.site_crawler import apply_crawl
 
 
@@ -232,7 +233,11 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
                           f'site:linkedin.com/in OR site:linkedin.com/company OR site:facebook.com OR site:instagram.com')
         searcher = public_searcher or public_search
         try:
-            decision_search = await asyncio.wait_for(searcher(decision_query, 8), timeout=25)
+            agency = is_agency(lead)
+            if agency:
+                decision_search = await search_agents(searcher, lead.city, lead.country, lead.business_name)
+            else:
+                decision_search = await asyncio.wait_for(searcher(decision_query, 8), timeout=25)
         except Exception as exc:
             decision_search = {'provider': None, 'results': [], 'errors': [{'error': type(exc).__name__}]}
         decision_results = _json_safe(decision_search.get('results', []))
@@ -241,9 +246,10 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
         social_urls.extend(url for url in decision_urls if any(domain in (url or '').lower()
                                                                for domain in ('linkedin.com', 'instagram.com', 'facebook.com', 'x.com', 'twitter.com')))
         linkedin_urls = [url for url in social_urls if isinstance(url, str) and 'linkedin.com/' in url.lower() and '/in/' in url.lower()]
-        if linkedin_urls and not lead.linkedin_profile:
+        manager_source = match_manager(lead, decision_results) if agency else None
+        if not agency and linkedin_urls and not lead.linkedin_profile:
             lead.linkedin_profile = linkedin_urls[0]
-        if not lead.decision_maker_name:
+        if not agency and not lead.decision_maker_name:
             for item in decision_results:
                 if not isinstance(item, dict) or 'linkedin.com/in/' not in (item.get('url') or '').lower():
                     continue
@@ -257,16 +263,17 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
                     lead.linkedin_profile = item.get('url')
                     break
         checks['decision_maker'] = {
-            'status': 'identified_on_website' if lead.decision_maker_name else ('evidence_found' if decision_results else 'no_results'),
+            'status': 'identified_in_search' if manager_source else ('identified_on_website' if lead.decision_maker_name else ('evidence_found' if decision_results else 'no_results')),
             'provider': decision_search.get('provider'),
             'name': lead.decision_maker_name,
             'title': lead.decision_maker_title,
             'source_urls': list(dict.fromkeys(
-                ([lead.linkedin_profile] if lead.linkedin_profile and lead.decision_maker_name else [])
+                ([manager_source] if manager_source else [])
+                + ([lead.linkedin_profile] if not agency and lead.linkedin_profile and lead.decision_maker_name else [])
                 + [person.get('source') for person in website_result.get('people', [])
                    if person.get('name') == lead.decision_maker_name and person.get('source')]
                 + [item.get('url') for item in decision_results
-                   if isinstance(item, dict) and lead.decision_maker_name
+                   if not agency and isinstance(item, dict) and lead.decision_maker_name
                    and lead.decision_maker_name.lower() in (item.get('title') or '').lower()]
             )),
             'evidence': decision_results,

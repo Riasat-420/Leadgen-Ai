@@ -2,7 +2,7 @@
 
 Project folder: `C:\Users\adrian.stone\Leadgen-Ai`
 
-Stop an older LeadGen server with Ctrl+C in its terminal before starting the updated server. Run `start.bat` from any folder and open http://localhost:8005. Keep the server window open. Codex, MCP and the dashboard tab do not need to stay open for jobs to run.
+Run `start.bat` from any folder and open http://localhost:8005. The launcher starts Firecrawl Local when it is installed at the user-level path. Run `stop.bat` to stop both services and clear the running server before restarting with updated files. Keep the server window open. Codex, MCP and the dashboard tab do not need to stay open for jobs to run.
 
 The launcher refuses to start if the configured port is already occupied. A running old server does not pick up saved code changes. After restarting, `/api/health` must include `runtime_version: local-first-2026-12-23`. The diagnostic saves its complete output to `C:\Users\adrian.stone\Leadgen-Ai\outputs\scraper-diagnostic.txt`.
 

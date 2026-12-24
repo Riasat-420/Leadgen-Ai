@@ -52,16 +52,20 @@ async def research_decision_maker(lead_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Lead not found")
     domain = re.sub(r"^www\.", "", (lead.website or "").split("/")[2] if lead.website and "/" in lead.website else "")
     query = f'"{lead.business_name}" {domain} owner founder director LinkedIn Facebook Instagram'
-    result = await public_search(query, 10)
+    from scrapers.estate_agents import is_agency, search_agents, match_manager
+    agency = is_agency(lead)
+    result = (await search_agents(public_search, lead.city, lead.country, lead.business_name)
+              if agency else await public_search(query, 10))
     evidence = result.get("results", [])
     source_list = [item["url"] for item in evidence if item.get("url")]
     lead.source_urls = "\n".join(dict.fromkeys(filter(None, [lead.source_urls, *source_list]))) or None
-    lead.hiring_details = json.dumps({'provider': result.get('provider'), 'evidence': evidence}, ensure_ascii=False)
+    if agency:
+        match_manager(lead, evidence)
     linkedin = next((item.get('url') for item in evidence
                      if isinstance(item, dict) and 'linkedin.com/in/' in (item.get('url') or '').lower()), None)
-    if linkedin and not lead.linkedin_profile:
+    if not agency and linkedin and not lead.linkedin_profile:
         lead.linkedin_profile = linkedin
-    if not lead.decision_maker_name:
+    if not agency and not lead.decision_maker_name:
         for item in evidence:
             if not isinstance(item, dict) or 'linkedin.com/in/' not in (item.get('url') or '').lower():
                 continue
