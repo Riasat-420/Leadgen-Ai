@@ -30,14 +30,14 @@ router = APIRouter(prefix="/api/scrape", tags=["scraper"])
 
 
 class ScrapeRequest(BaseModel):
-    provider: Literal["local", "apify", "auto"] = "auto"
+    provider: Literal["local", "apify", "auto", "nhs_ods"] = "auto"
     mode: Literal["qualified", "research"] = "qualified"
     category: str = Field(min_length=1, max_length=200)
     city: str = Field(min_length=1, max_length=200)
     country: str = Field(default='Unknown', max_length=120)
     keywords: str = Field(default='', max_length=400)
-    max_results: int = Field(default=DEFAULT_MAX_RESULTS, ge=1, le=100)
-    batch_size: Optional[int] = Field(default=None, ge=1, le=100)
+    max_results: int = Field(default=150, ge=1, le=200)
+    batch_size: Optional[int] = Field(default=None, ge=1, le=200)
 
 
 class PlatformScrapeRequest(BaseModel):
@@ -98,6 +98,21 @@ def start_scrape(req: ScrapeRequest, background_tasks: BackgroundTasks,
     query = f"{req.category} {req.keywords} in {req.city}" if req.keywords else f"{req.category} in {req.city}"
 
     limit = req.batch_size or req.max_results or DEFAULT_MAX_RESULTS
+    if req.provider == 'nhs_ods':
+        from scrapers.nhs_directory import role_for, run
+        if req.country.strip().lower() not in ('uk', 'united kingdom', 'gb'):
+            raise HTTPException(400, 'NHS directory requires UK or United Kingdom.')
+        try:
+            role_for(req.category)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        job = ScrapeJob(query=f'[NHS directory] {query}', city=req.city,
+                       category=req.category, country='United Kingdom', status='pending',
+                       task_payload=json.dumps({'provider':'nhs_ods','limit':limit,'mode':'research'}))
+        db.add(job)
+        db.commit()
+        background_tasks.add_task(run, job.id)
+        return {'job_id':job.id, 'mode':'research', 'message':'NHS directory batch started. Decision-maker enrichment follows separately.'}
     # Auto is local-first: Google Maps discovery runs through Playwright and
     # website enrichment uses the configured Firecrawl/local provider chain.
     # Apify is only launched when the user explicitly selects it.
@@ -151,7 +166,10 @@ def recover_jobs():
         for job in jobs:
             try:
                 payload=json.loads(job.task_payload or '{}')
-                if payload.get('provider')=='local':
+                if payload.get('provider')=='nhs_ods':
+                    from scrapers.nhs_directory import run
+                    threading.Thread(target=run,args=(job.id,),daemon=True).start()
+                elif payload.get('provider')=='local':
                     args=(job.id,job.query,job.city,job.category,job.country,payload['limit'],payload.get('mode','qualified'))
                     threading.Thread(target=_run_google_maps_sync,args=args,daemon=True).start()
                 elif payload.get('provider')=='apify':

@@ -333,15 +333,17 @@
             </div>
             <div class="form-group">
               <label class="form-label" for="scrape-max">Max Results</label>
-              <input type="number" id="scrape-max" class="form-input" value="30" min="1" max="100" />
+              <input type="number" id="scrape-max" class="form-input" value="150" min="1" max="200" />
             </div>
             <div class="form-group">
-              <label class="form-label" for="maps-provider">Google Maps provider</label>
+              <label class="form-label" for="maps-provider">Discovery source</label>
               <select id="maps-provider" class="form-input">
                 <option value="auto" selected>Auto (local first, no Apify credits)</option>
                 <option value="apify">Apify (uses account credits)</option>
                 <option value="local">Local Playwright + built-in website crawler</option>
+                <option value="nhs_ods">NHS directory — fast UK dental / GP research</option>
               </select>
+              <small>NHS directory supports up to 200 records. Enter UK as the city for national coverage. Decision-maker enrichment is separate.</small>
             </div>
             <div class="form-group">
               <label class="form-label" for="maps-mode">Batch mode</label>

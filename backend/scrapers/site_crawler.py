@@ -46,7 +46,7 @@ def parse_page(html, url):
         host = (urlsplit(absolute).hostname or '').lower()
         if any(host == d or host.endswith('.'+d) for d in ('linkedin.com','facebook.com','instagram.com','x.com','twitter.com')):
             socials.append(absolute)
-        if CONTACT.search(a.get_text(' ', strip=True) + ' ' + href):
+        if CONTACT.search(a.get_text(' ', strip=True) + ' ' + href) and not re.search(r'login|/account/|sign.in|logout',absolute,re.I):
             links.append(absolute)
     def walk(obj):
         if isinstance(obj, list):
@@ -66,6 +66,24 @@ def parse_page(html, url):
     for tag in soup.select('script[type="application/ld+json"]'):
         try: walk(json.loads(tag.string or tag.get_text()))
         except (ValueError, TypeError): pass
+    # NHS practice staff cards explicitly pair a person's heading and role.
+    for card in soup.select('.nhsuk-card__content'):
+        heading = card.select_one('.nhsuk-card__heading')
+        description = card.select_one('.nhsuk-card__description')
+        if not heading or not description:
+            continue
+        name = heading.get_text(' ',strip=True)
+        if re.search(r'\b(our|team|management|staff|contact|practice|surgery)\b',name,re.I):
+            continue
+        if not re.fullmatch(r"(?:Dr\.? )?[A-Za-z][A-Za-z'’.-]*(?:\s+[A-Za-z][A-Za-z'’.-]*){1,4}",name):
+            continue
+        title = next((p.get_text(' ',strip=True) for p in description.select('p')
+                      if re.fullmatch(r'(?:Deputy |Assistant |Senior )?(?:Practice Manager|Business Manager|Managing Partner|GP Partner|Partner|Practice Director)',
+                                      p.get_text(' ',strip=True),re.I)),None)
+        if title:
+            person = {'name':name,'title':title,'email':'','source':url}
+            if person not in people:
+                people.append(person)
     for tag in soup(['script','style','noscript']): tag.decompose()
     text = soup.get_text(' ', strip=True)
     meta = soup.find('meta', attrs={'name':'description'})

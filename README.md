@@ -98,6 +98,14 @@ Set-Location backend
 
 ## Requirements
 
+### Fast UK healthcare batches
+
+Select **NHS directory** in the batch discovery source. Use **Dental practices** or **GP practices**, country **United Kingdom**, and a town or **UK** for a national search. Batches default to 150 and support up to 200 records. Availability varies by area and NHS directory coverage.
+
+The free NHS ODS adapter checks active records with four concurrent detail requests, deduplicates by ODS identity, then uses eight workers to read NHS contact pages and linked practice websites. Website crawling is bounded and serial per domain. It uses existing project dependencies and requires no additional API key. Exports are saved under `data/exports/UK_Healthcare_NHS_batch_<id>.csv`.
+
+Directory rows appear as research records. Qualification requires a named manager or partner supported by website evidence and a practice telephone number. A requested batch size counts practices, not guaranteed qualified contacts. Missing decision-makers remain in review, generic practice contacts are not assigned to individuals, and hiring stays Unknown without verified vacancy evidence. Dental ODS records may omit telephone and website fields.
+
 ### Core requirements
 
 - Windows 10/11, macOS, or Linux.

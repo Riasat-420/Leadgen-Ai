@@ -99,7 +99,7 @@ async function startScrape() {
   const keywords   = document.getElementById('scrape-keywords').value.trim();
   const city       = document.getElementById('scrape-city').value.trim();
   const country    = document.getElementById('scrape-country').value.trim() || 'Unknown';
-  const maxResults = parseInt(document.getElementById('scrape-max').value) || 30;
+  const maxResults = parseInt(document.getElementById('scrape-max').value) || 150;
 
   if (!category || !city) {
     toast('Enter both category and city', 'warning');
@@ -114,11 +114,12 @@ async function startScrape() {
   try {
     const provider = document.getElementById('maps-provider').value;
     const mode = document.getElementById('maps-mode')?.value || 'qualified';
-    if (maxResults < 1 || maxResults > 100) throw new Error('Choose 1 to 100 results');
+    if (maxResults < 1 || maxResults > 200) throw new Error('Choose 1 to 200 results');
+    if (provider === 'apify' && maxResults > 100) throw new Error('Apify supports up to 100 results per run');
     const res = await API.startScrape({ category, keywords, city, country, max_results: maxResults, provider, mode });
     _activeJobId = res.job_id;
     const qStr = keywords ? `${category} ${keywords} in ${city}` : `${category} in ${city}`;
-    toast(`${mode === 'qualified' ? 'Qualified batch' : 'Research batch'} started for "${qStr}"`, 'success');
+    toast(`${res.mode === 'qualified' ? 'Qualified batch' : 'Research batch'} started for "${qStr}"`, 'success');
     showActiveJob(res.job_id, qStr, 'google_maps');
     startPolling(res.job_id);
   } catch (e) {
