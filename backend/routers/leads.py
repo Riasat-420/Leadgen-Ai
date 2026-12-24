@@ -124,6 +124,8 @@ def _lead_to_dict(lead: Lead) -> dict:
         "decision_maker_email": lead.decision_maker_email,
         "decision_maker_phone": lead.decision_maker_phone,
         "linkedin_profile": lead.linkedin_profile,
+        "caller_name": lead.caller_name,
+        "remarks": lead.remarks,
         "hiring_status": lead.hiring_status or "Unknown",
         "hiring_details": lead.hiring_details,
         "source_urls": lead.source_urls,
@@ -189,24 +191,53 @@ async def import_leads_csv(file: UploadFile = File(...), db: Session = Depends(g
     try:
         content = (await file.read()).decode("utf-8-sig")
         reader = csv.DictReader(io.StringIO(content))
-        if not reader.fieldnames or any(name not in reader.fieldnames for name in required):
-            raise HTTPException(status_code=400, detail="CSV headers must match the lead sheet columns")
+        if not reader.fieldnames:
+            raise HTTPException(status_code=400, detail="CSV header row is missing")
+        reader.fieldnames = [(name or '').strip() for name in reader.fieldnames]
+        aliases = {
+            'Company Name':['company','business','business name','organisation','organization','practice','agency'],
+            'Company Website':['website','url','company url','business website'],
+            'Business Email':['email','general email','company email'],
+            'Business Phone':['phone','telephone','company phone'],
+            'Decision-maker Name':['decision maker','contact name','owner name','director name'],
+            'Decision-maker Job Title':['job title','role','position','decision maker title'],
+            'Decision-maker Email':['contact email','direct email'],
+            'Decision-maker Phone':['contact phone','direct phone'],
+            'Caller Name':['caller','assigned caller','owner'],
+            'Remarks':['remark','status','call status'],
+            'LinkedIn Profile':['linkedin','linkedin url','linkedin profile url'],
+            'Note':['notes','description','business notes','research notes'],
+            'Hiring Status (Hiring / Not Hiring / Unknown)':['hiring status','hiring','recruiting status'],
+        }
+        def header_key(value):
+            return re.sub(r'[^a-z0-9]+','',value.casefold())
+        source_headers={header_key(h):h for h in reader.fieldnames}
+        header_map={}
+        for canonical in required + ['Caller Name','Remarks']:
+            candidates=[canonical,*aliases.get(canonical,[])]
+            found=next((source_headers[header_key(v)] for v in candidates if header_key(v) in source_headers),None)
+            if found:header_map[canonical]=found
+        if 'Company Name' not in header_map:
+            raise HTTPException(status_code=400,detail='Could not match a company name column. Rename it to Company Name and retry.')
         created = updated = skipped = 0
         row_errors = []
         for row_num, row in enumerate(reader, start=2):
-            name = (row.get("Company Name") or "").strip()
+            def mapped(column):
+                return row.get(header_map.get(column,'')) if header_map.get(column) else None
+            name = (mapped("Company Name") or "").strip()
             if not name:
                 skipped += 1
                 continue
-            status = (row.get("Hiring Status (Hiring / Not Hiring / Unknown)") or "Unknown").strip()
+            status = (mapped("Hiring Status (Hiring / Not Hiring / Unknown)") or "Unknown").strip()
             if status.lower() not in {"hiring", "not hiring", "unknown"}:
                 row_errors.append({"row": row_num, "error": f"Invalid hiring status: {status}"})
                 continue
             def val(column):
-                value = (row.get(column) or "").strip()
+                value = (mapped(column) or "").strip()
                 return value or None
             website = val("Company Website")
             note = val("Note")
+            remarks = val("Remarks")
             urls = re.findall(r"https?://[^\s,;<>]+", note or "")
             normalized = re.sub(r"[^a-z0-9]+", "", name.casefold())
             existing = next((lead for lead in db.query(Lead).filter(Lead.business_name == name).all()
@@ -220,6 +251,8 @@ async def import_leads_csv(file: UploadFile = File(...), db: Session = Depends(g
             lead.decision_maker_email = val("Decision-maker Email")
             lead.decision_maker_phone = val("Decision-maker Phone")
             lead.linkedin_profile = val("LinkedIn Profile")
+            lead.caller_name = val("Caller Name")
+            lead.remarks = remarks
             lead.hiring_status = status.title() if status.lower() != "not hiring" else "Not Hiring"
             lead.notes = note
             lead.source_urls = "\n".join(urls) or website

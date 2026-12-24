@@ -33,6 +33,8 @@ class Lead(Base):
     decision_maker_email = Column(String)
     decision_maker_phone = Column(String)
     linkedin_profile     = Column(String)
+    caller_name          = Column(String)
+    remarks              = Column(Text)
     hiring_status        = Column(String, default="Unknown")
     hiring_details       = Column(Text)
     source_urls          = Column(Text)

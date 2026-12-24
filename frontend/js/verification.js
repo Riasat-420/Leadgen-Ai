@@ -10,7 +10,7 @@ async function request(path,body,method){
 }
 function input(){return {name:el('batch-name').value,text:el('raw').value,town:el('town').value,country:el('country').value,mapping:Object.fromEntries([...document.querySelectorAll('[data-map]')].filter(s=>s.value).map(s=>[s.dataset.map,s.value]))};}
 async function guarded(fn){try{await fn();}catch(e){message(e.message);}}
-el('file').onchange=()=>guarded(async()=>{const f=el('file').files[0];if(!f)return;if(f.size>10000000)throw new Error('Maximum file size is 10 MB.');el('raw').value=await f.text();el('mapping').replaceChildren();el('import').disabled=true;});
+el('file').onchange=()=>guarded(async()=>{const f=el('file').files[0];if(!f)return;if(f.size>10000000)throw new Error('Maximum file size is 10 MB.');const form=new FormData();form.append('file',f);const r=await fetch('/api/verification/parse-upload',{method:'POST',body:form});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Could not read file');el('raw').value=data.text;el('mapping').replaceChildren();el('import').disabled=true;message(`Loaded ${f.name}. Preview and map its columns before importing.`);});
 el('raw').oninput=()=>{el('import').disabled=true;};
 el('preview').onclick=()=>guarded(async()=>{
   if(previewText!==el('raw').value){el('mapping').replaceChildren();previewText=el('raw').value;}
