@@ -25,6 +25,11 @@ function switchLeadsTab(tab, button) {
   if (window.lucide) lucide.createIcons();
 }
 
+function panLeadTable(wrapperId, direction) {
+  const wrapper = document.getElementById(wrapperId);
+  if (wrapper) wrapper.scrollBy({left: direction * Math.max(280, Math.round(wrapper.clientWidth * 0.75)), behavior:'smooth'});
+}
+
 async function openJobSpreadsheet(jobId = '') {
   showView('leads');
   await loadLeadJobFilter();
