@@ -8,7 +8,7 @@
   <!-- Lucide Icons — clean 2D line icons -->
   <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
   <link rel="stylesheet" href="css/style.css" />
-  <link rel="stylesheet" href="css/brand.css" />
+  <link rel="stylesheet" href="css/brand.css?v=20261228-3" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -186,10 +186,13 @@
   <!-- ── LEADS VIEW ─────────────────────────────────── -->
   <section class="view" id="view-leads">
 
-    <div class="leads-tabs" role="tablist" aria-label="Lead views">
-      <button class="leads-tab active" type="button" role="tab" aria-selected="true" onclick="switchLeadsTab('all', this)">All Leads</button>
-      <button class="leads-tab" type="button" role="tab" aria-selected="false" onclick="switchLeadsTab('qualification', this)">Qualification <span class="tab-count" id="qualification-tab-count">0</span></button>
-      <button class="leads-tab" id="leads-spreadsheet-tab" type="button" role="tab" aria-selected="false" onclick="switchLeadsTab('spreadsheet', this)">Spreadsheet</button>
+    <div class="leads-workspace-bar">
+      <div class="leads-workspace-copy"><span class="workspace-eyebrow">LEAD WORKSPACE</span><span>Browse, qualify, and update your leads</span></div>
+      <div class="leads-tabs" role="tablist" aria-label="Lead views">
+        <button class="leads-tab active" type="button" role="tab" aria-selected="true" aria-controls="leads-all-panel" onclick="switchLeadsTab('all', this)"><i data-lucide="users-round"></i><span>All leads</span><span class="tab-count" id="all-tab-count">0</span></button>
+        <button class="leads-tab" type="button" role="tab" aria-selected="false" aria-controls="leads-qualification-panel" onclick="switchLeadsTab('qualification', this)"><i data-lucide="badge-check"></i><span>Qualification</span><span class="tab-count" id="qualification-tab-count">0</span></button>
+        <button class="leads-tab" id="leads-spreadsheet-tab" type="button" role="tab" aria-selected="false" aria-controls="leads-spreadsheet-panel" onclick="switchLeadsTab('spreadsheet', this)"><i data-lucide="table-2"></i><span>Spreadsheet</span></button>
+      </div>
     </div>
 
     <div id="leads-all-panel" class="leads-tab-panel">

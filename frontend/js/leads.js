@@ -22,6 +22,7 @@ function switchLeadsTab(tab, button) {
   document.getElementById('leads-spreadsheet-panel').hidden = tab !== 'spreadsheet';
   if (tab === 'qualification') loadQualificationQueue(1);
   if (tab === 'spreadsheet') loadLeadSpreadsheet(1);
+  if (window.lucide) lucide.createIcons();
 }
 
 async function openJobSpreadsheet(jobId = '') {
@@ -233,6 +234,8 @@ async function loadLeads(page = 1) {
 
     document.getElementById('leads-count').textContent = data.total;
     document.getElementById('badge-leads').textContent = data.total;
+    const allTabCount = document.getElementById('all-tab-count');
+    if (allTabCount) allTabCount.textContent = data.total;
 
     if (!data.leads || data.leads.length === 0) {
       tbody.innerHTML = `<tr><td colspan="11" class="empty-state">
