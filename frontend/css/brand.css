@@ -96,6 +96,30 @@ body { background: var(--bg); color: var(--text); letter-spacing: -.01em; }
 .leads-table th { background: var(--surface-2); color: var(--text-3); border-bottom-color: var(--border); }
 .leads-table td { border-bottom-color: #efeee9; }
 .leads-table tbody tr:hover { background: #faf9f5; }
+
+.leads-tabs { display:flex; gap:6px; border-bottom:1px solid var(--border); margin:0 0 18px; }
+.leads-tab { border:0; border-bottom:2px solid transparent; background:transparent; color:var(--text-3); padding:12px 15px; font:inherit; font-size:13px; font-weight:650; cursor:pointer; }
+.leads-tab:hover { color:var(--text); }
+.leads-tab.active { color:var(--text); border-bottom-color:var(--primary); }
+.tab-count { margin-left:5px; border-radius:10px; background:var(--surface-2); padding:2px 7px; font-size:10px; }
+.tab-help { margin:5px 0 0; font-size:12px; color:var(--text-3); }
+.leads-tab-panel[hidden] { display:none; }
+.qualification-table { min-width:980px; }
+.sheet-sub { margin-top:4px; color:var(--text-3); font-size:11px; }
+.sheet-missing { color:#a56c16; font-size:12px; }
+.sheet-actions { display:flex; flex-wrap:wrap; gap:5px; }
+.sheet-actions .btn { padding:6px 8px; font-size:11px; }
+.sheet-actions .btn:disabled { opacity:.45; cursor:not-allowed; }
+.spreadsheet-wrap { max-height:calc(100vh - 300px); overflow:auto; }
+.spreadsheet-table { min-width:2200px; }
+.spreadsheet-table th { position:sticky; top:0; z-index:2; }
+.spreadsheet-table td { min-width:165px; padding:5px; }
+.spreadsheet-table .sheet-id { min-width:55px; position:sticky; left:0; z-index:1; background:var(--surface); }
+.sheet-cell { width:100%; min-width:150px; border:1px solid transparent; border-radius:4px; padding:8px; color:var(--text-2); background:transparent; font:inherit; font-size:12px; }
+.sheet-cell:hover,.sheet-cell:focus { border-color:var(--border); outline:none; background:var(--surface); }
+.sheet-cell.saving { background:#fff7da; }
+.sheet-cell.saved { background:#eaf6ec; }
+.sheet-cell.save-error { border-color:#c75146; background:#fff0ef; }
 .page-btn.active { color: #222019; border-color: var(--primary); }
 .modal, .modal-content { background: var(--surface); color: var(--text); border-color: var(--border); }
 .modal-overlay { background: rgba(28,29,25,.52); backdrop-filter: blur(3px); }

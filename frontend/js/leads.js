@@ -4,6 +4,128 @@ let _leadsPage     = 1;
 let _leadsTotal    = 0;
 let _leadsPageSize = 20;
 let _leadJobsLoaded = false;
+let _qualificationPage = 1;
+let _spreadsheetPage = 1;
+let _spreadsheetRows = [];
+const _sheetColumns = [
+  ['business_name','Company Name'],['website','Company Website'],['email','Business Email'],['phone','Business Phone'],
+  ['decision_maker_name','Decision-maker Name'],['decision_maker_title','Decision-maker Job Title'],
+  ['decision_maker_email','Decision-maker Email'],['decision_maker_phone','Decision-maker Phone'],
+  ['caller_name','Caller Name'],['remarks','Remarks'],['linkedin_profile','LinkedIn Profile'],['notes','Note'],
+  ['hiring_status','Hiring Status (Hiring / Not Hiring / Unknown)']
+];
+
+function switchLeadsTab(tab, button) {
+  document.querySelectorAll('.leads-tab').forEach(el => { el.classList.toggle('active', el === button); el.setAttribute('aria-selected', el === button ? 'true' : 'false'); });
+  document.getElementById('leads-all-panel').hidden = tab !== 'all';
+  document.getElementById('leads-qualification-panel').hidden = tab !== 'qualification';
+  document.getElementById('leads-spreadsheet-panel').hidden = tab !== 'spreadsheet';
+  if (tab === 'qualification') loadQualificationQueue(1);
+  if (tab === 'spreadsheet') loadLeadSpreadsheet(1);
+}
+
+function fillBatchSelect(selectId) {
+  const select = document.getElementById(selectId);
+  const source = document.getElementById('filter-job');
+  if (select && source && select.dataset.ready !== 'true') {
+    select.innerHTML = '<option value="">All batches</option>' + [...source.options].slice(1).map(o => `<option value="${esc(o.value)}">${esc(o.textContent)}</option>`).join('');
+    select.dataset.ready = 'true';
+  }
+}
+
+async function loadQualificationQueue(page = 1) {
+  _qualificationPage = page;
+  await loadLeadJobFilter();
+  fillBatchSelect('qualification-job-filter');
+  const body = document.getElementById('qualification-tbody');
+  body.innerHTML = '<tr><td colspan="6" class="empty-state">Loading…</td></tr>';
+  try {
+    const data = await API.getLeads({ page, page_size: 20, job_id: document.getElementById('qualification-job-filter')?.value || '', qualification_status: 'needs_review', research_status: 'any', sort_by: 'created_at', sort_dir: 'desc' });
+    document.getElementById('qualification-tab-count').textContent = data.total;
+    if (!data.leads.length) body.innerHTML = '<tr><td colspan="6" class="empty-state">No leads need qualification review.</td></tr>';
+    else body.innerHTML = data.leads.map(lead => {
+      const sources = (lead.source_urls || '').split(/[\n, ]+/).filter(Boolean);
+      const source = sources.find(url => /^https?:\/\//i.test(url));
+      const dm = [lead.decision_maker_name, lead.decision_maker_title].filter(Boolean).join(' · ');
+      const ready = !!(lead.decision_maker_name && lead.decision_maker_title && source);
+      return `<tr><td><strong>${esc(lead.business_name)}</strong><div class="sheet-sub">${esc(lead.city || '')} · ${lead.scrape_job_id ? `Batch #${lead.scrape_job_id}` : 'Imported'}</div></td>
+        <td>${dm ? esc(dm) : '<span class="sheet-missing">Decision maker not verified</span>'}${lead.linkedin_profile ? `<div><a href="${esc(lead.linkedin_profile)}" target="_blank" rel="noopener">LinkedIn profile ↗</a></div>` : ''}</td>
+        <td>${lead.decision_maker_email ? esc(lead.decision_maker_email) : esc(lead.email || '—')}<div class="sheet-sub">${esc(lead.decision_maker_phone || lead.phone || '')}</div></td>
+        <td>${source ? `<a href="${esc(source)}" target="_blank" rel="noopener">Open source ↗</a>` : '<span class="sheet-missing">No source link</span>'}<div class="sheet-sub">${esc(lead.research_status || 'pending')}</div></td>
+        <td>${esc(lead.qualification_reason || (lead.research_status === 'blocked' ? 'Research blocked or incomplete' : 'Evidence review required'))}</td>
+        <td><div class="sheet-actions"><button class="btn btn-sm" onclick="researchQueueLead(${lead.id}, this)">Research</button><button class="btn btn-sm btn-primary" ${ready ? '' : 'disabled title="Requires decision-maker name, job title, and public source"'} onclick="qualifyQueueLead(${lead.id})">Qualify</button><button class="btn btn-sm" onclick="rejectQueueLead(${lead.id})">Reject</button></div></td></tr>`;
+    }).join('');
+    renderSmallPagination('qualification-pagination', data.pages, page, loadQualificationQueue);
+  } catch (error) { body.innerHTML = `<tr><td colspan="6" class="empty-state">${esc(error.message)}</td></tr>`; }
+}
+
+function renderSmallPagination(id, pages, current, callback) {
+  const el = document.getElementById(id);
+  el.innerHTML = pages > 1 ? Array.from({length: pages}, (_, i) => i + 1).map(n => `<button class="page-btn ${n === current ? 'active' : ''}" onclick="${callback.name}(${n})">${n}</button>`).join('') : '';
+}
+
+async function researchQueueLead(id, button) {
+  button.disabled = true; button.textContent = 'Researching…';
+  try { await API.researchDecisionMaker(id); toast('Public-source research finished. Review the updated evidence.', 'success'); }
+  catch (error) { toast(error.message || 'Research failed', 'error'); }
+  finally { loadQualificationQueue(_qualificationPage); }
+}
+async function qualifyQueueLead(id) {
+  try { await API.qualifyLead(id, {status:'qualified', reason:'Reviewed with decision-maker and public source evidence'}); toast('Lead qualified', 'success'); loadQualificationQueue(_qualificationPage); }
+  catch (error) { toast(error.message || 'Lead needs more evidence before qualification', 'error'); }
+}
+async function rejectQueueLead(id) {
+  const reason = prompt('Why should this lead be rejected?');
+  if (!reason?.trim()) return;
+  try { await API.qualifyLead(id, {status:'rejected', reason:reason.trim()}); toast('Lead rejected', 'success'); loadQualificationQueue(_qualificationPage); }
+  catch (error) { toast(error.message || 'Could not update lead', 'error'); }
+}
+
+async function loadLeadSpreadsheet(page = 1) {
+  _spreadsheetPage = page;
+  await loadLeadJobFilter();
+  fillBatchSelect('spreadsheet-job-filter');
+  const body = document.getElementById('spreadsheet-body');
+  document.getElementById('spreadsheet-head').innerHTML = `<tr><th>ID</th>${_sheetColumns.map(([,label]) => `<th>${esc(label)}</th>`).join('')}</tr>`;
+  body.innerHTML = '<tr><td colspan="14" class="empty-state">Loading…</td></tr>';
+  try {
+    const data = await API.getLeads({page, page_size:100, job_id:document.getElementById('spreadsheet-job-filter')?.value || '', research_status:'any', sort_by:'created_at', sort_dir:'desc'});
+    _spreadsheetRows = data.leads || [];
+    body.innerHTML = _spreadsheetRows.length ? _spreadsheetRows.map(lead => `<tr><td class="sheet-id">${lead.id}</td>${_sheetColumns.map(([key,label]) => `<td><input class="sheet-cell" aria-label="${esc(label)} for ${esc(lead.business_name)}" data-lead-id="${lead.id}" data-field="${key}" value="${esc(lead[key] || '')}" ${key === 'hiring_status' ? 'list="hiring-status-options"' : ''} /></td>`).join('')}</tr>`).join('') : '<tr><td colspan="14" class="empty-state">No leads found.</td></tr>';
+    if (!document.getElementById('hiring-status-options')) document.body.insertAdjacentHTML('beforeend','<datalist id="hiring-status-options"><option>Hiring</option><option>Not Hiring</option><option>Unknown</option></datalist>');
+    renderSmallPagination('spreadsheet-pagination', data.pages, page, loadLeadSpreadsheet);
+  } catch (error) { body.innerHTML = `<tr><td colspan="14" class="empty-state">${esc(error.message)}</td></tr>`; }
+}
+
+document.addEventListener('focusout', async event => {
+  const input = event.target.closest('.sheet-cell');
+  if (!input || input.value === (input.dataset.savedValue ?? input.defaultValue)) return;
+  await saveSpreadsheetCell(input);
+});
+document.addEventListener('focusin', event => { if (event.target.matches('.sheet-cell')) event.target.dataset.savedValue = event.target.value; });
+document.addEventListener('keydown', event => { if (event.target.matches('.sheet-cell') && event.key === 'Enter') { event.preventDefault(); event.target.blur(); } });
+async function saveSpreadsheetCell(input) {
+  input.classList.add('saving');
+  try {
+    const value = input.value;
+    await API.updateLeadSheetRow(input.dataset.leadId, {[input.dataset.field]:value});
+    input.dataset.savedValue = value; input.classList.remove('saving','save-error'); input.classList.add('saved');
+    setTimeout(() => input.classList.remove('saved'), 1000);
+  } catch (error) { input.classList.remove('saving'); input.classList.add('save-error'); toast(error.message || 'Could not save cell', 'error'); }
+}
+function spreadsheetTsv() {
+  const rows = [['ID', ..._sheetColumns.map(([,label]) => label)], ..._spreadsheetRows.map(lead => [lead.id, ..._sheetColumns.map(([key]) => lead[key] || '')])];
+  return rows.map(row => row.map(value => String(value).replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n');
+}
+async function copyLeadSpreadsheet() {
+  try { await navigator.clipboard.writeText(spreadsheetTsv()); toast('Spreadsheet page copied as tab-separated cells', 'success'); }
+  catch { toast('Clipboard permission was blocked. Select the table cells and press Ctrl+C.', 'error'); }
+}
+function downloadLeadSpreadsheetCsv() {
+  const rows = [['ID', ..._sheetColumns.map(([,label]) => label)], ..._spreadsheetRows.map(lead => [lead.id, ..._sheetColumns.map(([key]) => lead[key] || '')])];
+  const csv = rows.map(row => row.map(value => `"${String(value).replace(/"/g,'""')}"`).join(',')).join('\r\n');
+  const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})); link.download = 'leadgen-spreadsheet-page.csv'; link.click(); URL.revokeObjectURL(link.href);
+}
 
 async function loadLeadJobFilter(force = false) {
   const select = document.getElementById('filter-job');

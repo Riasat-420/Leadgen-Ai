@@ -186,6 +186,14 @@
   <!-- ── LEADS VIEW ─────────────────────────────────── -->
   <section class="view" id="view-leads">
 
+    <div class="leads-tabs" role="tablist" aria-label="Lead views">
+      <button class="leads-tab active" type="button" role="tab" aria-selected="true" onclick="switchLeadsTab('all', this)">All Leads</button>
+      <button class="leads-tab" type="button" role="tab" aria-selected="false" onclick="switchLeadsTab('qualification', this)">Qualification <span class="tab-count" id="qualification-tab-count">0</span></button>
+      <button class="leads-tab" type="button" role="tab" aria-selected="false" onclick="switchLeadsTab('spreadsheet', this)">Spreadsheet</button>
+    </div>
+
+    <div id="leads-all-panel" class="leads-tab-panel">
+
     <!-- Filters Bar -->
     <div class="filters-bar">
       <div class="search-wrap">
@@ -290,6 +298,41 @@
       </div>
       <div class="pagination" id="leads-pagination"></div>
     </div>
+    </div>
+
+    <section id="leads-qualification-panel" class="leads-tab-panel" hidden>
+      <div class="card table-card">
+        <div class="card-header">
+          <div><h2 class="card-title">Qualification queue</h2><p class="tab-help">Review public evidence and decision-maker details before qualifying a lead.</p></div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <select class="filter-select" id="qualification-job-filter" onchange="loadQualificationQueue(1)"><option value="">All batches</option></select>
+            <button class="btn btn-sm" onclick="loadQualificationQueue(1)">Refresh</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table class="leads-table qualification-table">
+          <thead><tr><th>Business</th><th>Decision maker</th><th>Contact</th><th>Evidence</th><th>Research</th><th>Review</th></tr></thead>
+          <tbody id="qualification-tbody"><tr><td colspan="6" class="empty-state">Loading qualification queue…</td></tr></tbody>
+        </table></div>
+        <div class="pagination" id="qualification-pagination"></div>
+      </div>
+    </section>
+
+    <section id="leads-spreadsheet-panel" class="leads-tab-panel" hidden>
+      <div class="card table-card">
+        <div class="card-header">
+          <div><h2 class="card-title">Lead spreadsheet</h2><p class="tab-help">Edit a cell and press Enter or leave the cell to save. Select cells and copy with Ctrl+C.</p></div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <select class="filter-select" id="spreadsheet-job-filter" onchange="loadLeadSpreadsheet(1)"><option value="">All batches</option></select>
+            <button class="btn btn-sm" onclick="copyLeadSpreadsheet()">Copy page</button>
+            <button class="btn btn-sm" onclick="downloadLeadSpreadsheetCsv()">Download CSV</button>
+          </div>
+        </div>
+        <div class="table-wrap spreadsheet-wrap"><table class="leads-table spreadsheet-table" id="lead-spreadsheet">
+          <thead id="spreadsheet-head"></thead><tbody id="spreadsheet-body"><tr><td class="empty-state">Loading spreadsheet…</td></tr></tbody>
+        </table></div>
+        <div class="pagination" id="spreadsheet-pagination"></div>
+      </div>
+    </section>
   </section>
 
   <!-- ── SCRAPER VIEW ───────────────────────────────── -->
@@ -998,7 +1041,7 @@
 
 <script src="js/api.js?v=20261217-2"></script>
 <script src="js/app.js?v=20261218-1"></script>
-<script src="js/leads.js?v=20261217-2"></script>
+<script src="js/leads.js?v=20261228-1"></script>
 <script src="js/scraper.js?v=20261218-1"></script>
 <script src="js/outreach.js?v=20261217-2"></script>
 <script src="js/settings.js?v=20261217-2"></script>

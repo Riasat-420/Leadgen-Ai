@@ -98,6 +98,22 @@ class QualificationUpdate(BaseModel):
     reason: Optional[str] = None
 
 
+class LeadSheetUpdate(BaseModel):
+    business_name: Optional[str] = None
+    website: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    decision_maker_name: Optional[str] = None
+    decision_maker_title: Optional[str] = None
+    decision_maker_email: Optional[str] = None
+    decision_maker_phone: Optional[str] = None
+    caller_name: Optional[str] = None
+    remarks: Optional[str] = None
+    linkedin_profile: Optional[str] = None
+    notes: Optional[str] = None
+    hiring_status: Optional[str] = None
+
+
 @router.patch("/{lead_id}/qualification")
 def update_qualification(lead_id: int, update: QualificationUpdate, db: Session = Depends(get_db)):
     if update.status not in {"needs_review", "qualified", "rejected"}:
@@ -105,11 +121,34 @@ def update_qualification(lead_id: int, update: QualificationUpdate, db: Session 
     lead = db.query(Lead).filter(Lead.id == lead_id).first()
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
+    if update.status == "qualified":
+        sources = lead.source_urls or lead.research_sources
+        if not lead.decision_maker_name or not lead.decision_maker_title or not sources:
+            raise HTTPException(status_code=400, detail="A decision-maker name, job title, and public source evidence are required to qualify this lead")
     lead.qualification_status = update.status
     lead.qualification_reason = (update.reason or "").strip() or None
     db.commit()
     return {"id": lead.id, "qualification_status": lead.qualification_status,
             "qualification_reason": lead.qualification_reason}
+
+
+@router.patch("/{lead_id}/sheet-row")
+def update_lead_sheet_row(lead_id: int, update: LeadSheetUpdate, db: Session = Depends(get_db)):
+    lead = db.query(Lead).filter(Lead.id == lead_id).first()
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    changes = update.model_dump(exclude_unset=True)
+    if "hiring_status" in changes:
+        status = (changes["hiring_status"] or "Unknown").strip().casefold()
+        allowed = {"hiring": "Hiring", "not hiring": "Not Hiring", "unknown": "Unknown"}
+        if status not in allowed:
+            raise HTTPException(status_code=400, detail="Hiring status must be Hiring, Not Hiring, or Unknown")
+        changes["hiring_status"] = allowed[status]
+    for field, value in changes.items():
+        setattr(lead, field, value.strip() if isinstance(value, str) else value)
+    db.commit()
+    db.refresh(lead)
+    return _lead_to_dict(lead)
 
 
 def _lead_to_dict(lead: Lead) -> dict:
@@ -310,9 +349,9 @@ def list_leads(
         q = q.filter(Lead.qualification_status == qualification_status)
     # The lead feed is an enriched feed. Raw/researching/blocked records remain
     # in the database for diagnostics but are not surfaced by default.
-    if research_status:
+    if research_status and research_status != "any":
         q = q.filter(Lead.research_status == research_status)
-    else:
+    elif not research_status:
         q = q.filter(Lead.research_status == "completed")
     if search:
         q = q.filter(
