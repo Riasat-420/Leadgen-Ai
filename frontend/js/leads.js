@@ -7,6 +7,7 @@ let _leadJobsLoaded = false;
 let _qualificationPage = 1;
 let _spreadsheetPage = 1;
 let _spreadsheetRows = [];
+let _qualificationCountLoaded = false;
 const _sheetColumns = [
   ['business_name','Company Name'],['website','Company Website'],['email','Business Email'],['phone','Business Phone'],
   ['decision_maker_name','Decision-maker Name'],['decision_maker_title','Decision-maker Job Title'],
@@ -27,7 +28,9 @@ function switchLeadsTab(tab, button) {
 
 function panLeadTable(wrapperId, direction) {
   const wrapper = document.getElementById(wrapperId);
-  if (wrapper) wrapper.scrollBy({left: direction * Math.max(280, Math.round(wrapper.clientWidth * 0.75)), behavior:'smooth'});
+  if (!wrapper) return;
+  const maxScroll = Math.max(0, wrapper.scrollWidth - wrapper.clientWidth);
+  wrapper.scrollLeft = Math.max(0, Math.min(maxScroll, wrapper.scrollLeft + direction * Math.max(280, Math.round(wrapper.clientWidth * 0.75))));
 }
 
 async function openJobSpreadsheet(jobId = '') {
@@ -210,6 +213,12 @@ function startPollingLead(leadId) {
 
 // ── Load Leads ──────────────────────────────────────────────
 async function loadLeads(page = 1) {
+  if (!_qualificationCountLoaded) {
+    _qualificationCountLoaded = true;
+    API.getLeads({page:1,page_size:1,qualification_status:'needs_review',research_status:'any'})
+      .then(data => { const count = document.getElementById('qualification-tab-count'); if (count) count.textContent = data.total; })
+      .catch(error => console.warn('Could not load qualification count', error));
+  }
   _leadsPage = page;
   await loadLeadJobFilter(true);
 

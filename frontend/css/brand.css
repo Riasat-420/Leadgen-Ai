@@ -58,11 +58,11 @@ body { background: var(--bg); color: var(--text); letter-spacing: -.01em; }
 .sidebar-footer .api-docs-link { color: #aaa99f; }
 .sidebar-footer .api-docs-link:hover { color: var(--primary); }
 
-.main-content { background: var(--bg); }
+.main-content { background: var(--bg); min-width:0; }
 .topbar { background: rgba(244,243,238,.94); border-bottom-color: var(--border); backdrop-filter: blur(10px); }
 .page-title { font-size: 21px; font-weight: 700; letter-spacing: -.045em; }
 .page-sub { color: var(--text-3); }
-.view { padding: 30px 34px; }
+.view { padding: 30px 34px; min-width:0; max-width:100%; box-sizing:border-box; }
 .card, .stat-card, .mini-stat, .email-quota {
   background: var(--surface); border-color: var(--border); box-shadow: var(--shadow);
 }
