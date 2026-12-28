@@ -278,10 +278,12 @@ async def scrape_google_maps(query, city, category, country, job_id, max_results
                 job = db.get(ScrapeJob, job_id)
                 if job.status != 'cancelled':
                     job.status, job.progress = 'completed', 100
-                    completed_query = db.query(Lead).filter_by(scrape_job_id=job_id, research_status='completed')
-                    if mode == 'qualified':
-                        completed_query = completed_query.filter(Lead.qualification_status == 'qualified')
-                    new_count = completed_query.count()
+                    batch_query = db.query(Lead).filter_by(scrape_job_id=job_id)
+                    new_count = batch_query.count()
+                    qualified_count = batch_query.filter(Lead.qualification_status == 'qualified').count()
+                    payload = json.loads(job.task_payload or '{}')
+                    payload['qualified_count'] = qualified_count
+                    job.task_payload = json.dumps(payload)
                     job.leads_scraped, job.leads_found = scraped_count, new_count
                     job.error_message = f'{errors} place pages could not be extracted; saved listings retained.' if errors else None
                     job.completed_at = datetime.datetime.utcnow()

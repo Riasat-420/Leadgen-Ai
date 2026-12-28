@@ -178,10 +178,12 @@ function updateJobUI(job) {
   }
 
   if (job.status === 'completed') {
-    document.getElementById('progress-text').textContent = `Complete — ${job.leads_found} new leads found`;
+    document.getElementById('progress-text').textContent = job.qualified_count == null
+      ? `Complete — ${job.leads_found} leads found`
+      : `Complete — ${job.leads_found} leads found, ${job.qualified_count} qualified`;
     document.getElementById('progress-bar').style.width = '100%';
     document.getElementById('progress-pct').textContent = '100%';
-    toast(`Scrape complete — ${job.leads_found} new leads collected!`, 'success');
+    toast(`Scrape complete — ${job.leads_found} leads collected!`, 'success');
     stopPolling();
     loadJobs();
   } else if (job.status === 'failed') {

@@ -149,10 +149,11 @@ def collect(job_id, token, run_id, limit, mode='qualified'):
                 if job.status == 'cancelled': return
             if not scraped:
                 raise HTTPException(502, "Apify returned no usable listings. Check the search and usage limit.")
-            completed_query = db.query(Lead).filter_by(scrape_job_id=job_id, research_status='completed')
-            if mode == 'qualified':
-                completed_query = completed_query.filter(Lead.qualification_status == 'qualified')
-            found = completed_query.count()
+            batch_query = db.query(Lead).filter_by(scrape_job_id=job_id)
+            found = batch_query.count()
+            payload = json.loads(job.task_payload or '{}')
+            payload['qualified_count'] = batch_query.filter(Lead.qualification_status == 'qualified').count()
+            job.task_payload = json.dumps(payload)
             job.leads_scraped, job.leads_found = scraped, found
             job.status, job.progress = "completed", 100
             job.completed_at = datetime.datetime.utcnow()

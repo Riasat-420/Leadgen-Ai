@@ -157,7 +157,7 @@ async def collect(job_id):
                 count = db.query(Lead).filter_by(scrape_job_id=job_id).count()
                 job.status, job.progress = 'completed', 100
                 job.leads_scraped = count
-                job.leads_found = 0  # No directory row is a qualified decision-maker lead.
+                job.leads_found = count
                 job.completed_at = datetime.datetime.utcnow()
                 payload = json.loads(job.task_payload)
                 payload.update(elapsed_seconds=round(time.monotonic()-began, 1), failures=failures,

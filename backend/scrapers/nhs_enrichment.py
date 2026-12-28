@@ -119,11 +119,12 @@ async def enrich(job_id):
             job.status, job.progress = 'completed', 100
             job.completed_at = datetime.datetime.utcnow()
             leads = db.query(Lead).filter_by(scrape_job_id=job_id).all()
-            job.leads_found = sum(l.qualification_status=='qualified' for l in leads)
+            job.leads_found = len(leads)
             payload = json.loads(job.task_payload)
             payload.update(enrichment='completed', websites=sum(bool(l.website) for l in leads),
                            emails=sum(bool(l.email) for l in leads), phones=sum(bool(l.phone) for l in leads),
-                           qualified=job.leads_found)
+                           qualified=sum(l.qualification_status=='qualified' for l in leads),
+                           qualified_count=sum(l.qualification_status=='qualified' for l in leads))
             job.task_payload = json.dumps(payload)
             db.commit()
     return export_job(job_id)

@@ -61,6 +61,7 @@ def _job_to_dict(job: ScrapeJob) -> dict:
         "status": job.status,
         "leads_found": job.leads_found,
         "leads_scraped": job.leads_scraped,
+        "qualified_count": payload.get('qualified_count'),
         "progress": job.progress,
         "error_message": job.error_message,
         "started_at": job.started_at.isoformat() if job.started_at else None,
@@ -340,11 +341,7 @@ def delete_job(job_id: int, db: Session = Depends(get_db)):
 @router.get("/{job_id}/export")
 def export_job(job_id: int, db: Session = Depends(get_db)):
     job = _get_job_or_404(job_id, db)
-    payload = json.loads(job.task_payload or '{}')
-    leads_query = db.query(Lead).filter(Lead.scrape_job_id == job_id, Lead.research_status == 'completed')
-    if payload.get('mode', 'research') == 'qualified':
-        leads_query = leads_query.filter(Lead.qualification_status == 'qualified')
-    leads = (leads_query
+    leads = (db.query(Lead).filter(Lead.scrape_job_id == job_id)
              .order_by(Lead.created_at.asc(), Lead.id.asc()).all())
     headers = [
         "Company Name", "Company Website", "Business Email", "Business Phone",
