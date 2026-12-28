@@ -8,7 +8,7 @@
   <!-- Lucide Icons — clean 2D line icons -->
   <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
   <link rel="stylesheet" href="css/style.css" />
-  <link rel="stylesheet" href="css/brand.css?v=20261228-4" />
+  <link rel="stylesheet" href="css/brand.css?v=20261228-5" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -319,6 +319,7 @@
           <thead><tr><th>Business</th><th>Decision maker</th><th>Contact</th><th>Evidence</th><th>Research</th><th>Review</th></tr></thead>
           <tbody id="qualification-tbody"><tr><td colspan="6" class="empty-state">Loading qualification queue…</td></tr></tbody>
         </table></div>
+        <div class="table-scroll-controls"><span><i data-lucide="move-horizontal"></i> More columns off screen</span><div><button type="button" onclick="panLeadTable('qualification-table-wrap',-1)">← Scroll left</button><button type="button" onclick="panLeadTable('qualification-table-wrap',1)">Scroll right →</button></div></div>
         <div class="pagination" id="qualification-pagination"></div>
       </div>
     </section>
@@ -338,6 +339,7 @@
         <div class="table-wrap lead-horizontal-scroll spreadsheet-wrap" id="spreadsheet-table-wrap" tabindex="0" aria-label="Editable lead spreadsheet. Scroll horizontally to see all columns."><table class="leads-table spreadsheet-table" id="lead-spreadsheet">
           <thead id="spreadsheet-head"></thead><tbody id="spreadsheet-body"><tr><td class="empty-state">Loading spreadsheet…</td></tr></tbody>
         </table></div>
+        <div class="table-scroll-controls"><span><i data-lucide="move-horizontal"></i> Scroll sideways to reach all 13 fields</span><div><button type="button" onclick="panLeadTable('spreadsheet-table-wrap',-1)">← Scroll left</button><button type="button" onclick="panLeadTable('spreadsheet-table-wrap',1)">Scroll right →</button></div></div>
         <div class="pagination" id="spreadsheet-pagination"></div>
       </div>
     </section>
