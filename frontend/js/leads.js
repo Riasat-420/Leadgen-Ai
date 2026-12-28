@@ -8,6 +8,8 @@ let _qualificationPage = 1;
 let _spreadsheetPage = 1;
 let _spreadsheetRows = [];
 let _qualificationCountLoaded = false;
+let _qualificationRows = [];
+let _selectedQualificationLead = null;
 const _sheetColumns = [
   ['business_name','Company Name'],['website','Company Website'],['email','Business Email'],['phone','Business Phone'],
   ['decision_maker_name','Decision-maker Name'],['decision_maker_title','Decision-maker Job Title'],
@@ -56,25 +58,44 @@ async function loadQualificationQueue(page = 1) {
   await loadLeadJobFilter();
   fillBatchSelect('qualification-job-filter');
   const body = document.getElementById('qualification-tbody');
-  body.innerHTML = '<tr><td colspan="6" class="empty-state">Loading…</td></tr>';
+  body.innerHTML = '<div class="empty-state">Loading qualification queue…</div>';
   try {
     const data = await API.getLeads({ page, page_size: 20, job_id: document.getElementById('qualification-job-filter')?.value || '', qualification_status: 'needs_review', research_status: 'any', sort_by: 'created_at', sort_dir: 'desc' });
     document.getElementById('qualification-tab-count').textContent = data.total;
-    if (!data.leads.length) body.innerHTML = '<tr><td colspan="6" class="empty-state">No leads need qualification review.</td></tr>';
-    else body.innerHTML = data.leads.map(lead => {
-      const sources = (lead.source_urls || '').split(/[\n, ]+/).filter(Boolean);
-      const source = sources.find(url => /^https?:\/\//i.test(url));
+    _qualificationRows = data.leads || [];
+    document.getElementById('qualification-queue-count').textContent = `${data.total.toLocaleString()} leads`;
+    if (!_qualificationRows.length) body.innerHTML = '<div class="empty-state">No leads need qualification review.</div>';
+    else body.innerHTML = _qualificationRows.map((lead, index) => {
       const dm = [lead.decision_maker_name, lead.decision_maker_title].filter(Boolean).join(' · ');
-      const ready = !!(lead.decision_maker_name && lead.decision_maker_title && source);
-      return `<tr><td><strong>${esc(lead.business_name)}</strong><div class="sheet-sub">${esc(lead.city || '')} · ${lead.scrape_job_id ? `Batch #${lead.scrape_job_id}` : 'Imported'}</div></td>
-        <td>${dm ? esc(dm) : '<span class="sheet-missing">Decision maker not verified</span>'}${lead.linkedin_profile ? `<div><a href="${esc(lead.linkedin_profile)}" target="_blank" rel="noopener">LinkedIn profile ↗</a></div>` : ''}</td>
-        <td>${lead.decision_maker_email ? esc(lead.decision_maker_email) : esc(lead.email || '—')}<div class="sheet-sub">${esc(lead.decision_maker_phone || lead.phone || '')}</div></td>
-        <td>${source ? `<a href="${esc(source)}" target="_blank" rel="noopener">Open source ↗</a>` : '<span class="sheet-missing">No source link</span>'}<div class="sheet-sub">${esc(lead.research_status || 'pending')}</div></td>
-        <td>${esc(lead.qualification_reason || (lead.research_status === 'blocked' ? 'Research blocked or incomplete' : 'Evidence review required'))}</td>
-        <td><div class="sheet-actions"><button class="btn btn-sm" onclick="researchQueueLead(${lead.id}, this)">Research</button><button class="btn btn-sm btn-primary" ${ready ? '' : 'disabled title="Requires decision-maker name, job title, and public source"'} onclick="qualifyQueueLead(${lead.id})">Qualify</button><button class="btn btn-sm" onclick="rejectQueueLead(${lead.id})">Reject</button></div></td></tr>`;
+      const active = (_selectedQualificationLead?.id || _qualificationRows[0]?.id) === lead.id;
+      return `<button type="button" class="qualification-lead-card ${active ? 'active' : ''}" onclick="selectQualificationLead(${lead.id})"><span class="qualification-card-top"><strong>${esc(lead.business_name || 'Unnamed business')}</strong><span class="qualification-dot ${lead.research_status === 'completed' ? 'done' : ''}"></span></span><span class="qualification-card-meta">${esc([lead.city, lead.scrape_job_id ? `Batch #${lead.scrape_job_id}` : 'Imported'].filter(Boolean).join(' · '))}</span><span class="qualification-card-dm">${esc(dm || 'Decision maker not verified')}</span><span class="qualification-card-bottom"><span>${esc(lead.research_status || 'Pending research')}</span><i data-lucide="chevron-right"></i></span></button>`;
     }).join('');
+    if (!_qualificationRows.some(row => row.id === _selectedQualificationLead?.id)) _selectedQualificationLead = _qualificationRows[0] || null;
+    renderQualificationDetail(_selectedQualificationLead);
     renderSmallPagination('qualification-pagination', data.pages, page, loadQualificationQueue);
-  } catch (error) { body.innerHTML = `<tr><td colspan="6" class="empty-state">${esc(error.message)}</td></tr>`; }
+    if (window.lucide) lucide.createIcons();
+  } catch (error) { body.innerHTML = `<div class="empty-state">${esc(error.message)}</div>`; }
+}
+
+function selectQualificationLead(id) {
+  _selectedQualificationLead = _qualificationRows.find(lead => lead.id === id) || null;
+  document.querySelectorAll('.qualification-lead-card').forEach(card => card.classList.toggle('active', card.getAttribute('onclick') === `selectQualificationLead(${id})`));
+  renderQualificationDetail(_selectedQualificationLead);
+}
+function renderQualificationDetail(lead) {
+  const panel = document.getElementById('qualification-detail');
+  if (!panel) return;
+  if (!lead) { panel.innerHTML = '<div class="qualification-detail-empty"><span class="detail-empty-icon"><i data-lucide="scan-search"></i></span><h3>Select a lead to review</h3><p>Choose a lead from the queue to see its business details, decision maker, and public evidence.</p></div>'; if (window.lucide) lucide.createIcons(); return; }
+  const sources = (lead.source_urls || '').split(/[\n, ]+/).filter(url => /^https?:\/\//i.test(url));
+  const source = sources[0];
+  const ready = !!(lead.decision_maker_name && lead.decision_maker_title && source);
+  const field = (label, value, icon = 'circle-help', isHtml = false) => `<div class="qualification-info"><span class="qualification-info-icon"><i data-lucide="${icon}"></i></span><div><small>${label}</small><strong>${value ? (isHtml ? value : esc(value)) : '<span class="qualification-unverified">Not verified yet</span>'}</strong></div></div>`;
+  panel.innerHTML = `<header class="qualification-detail-head"><div><span class="workspace-eyebrow">LEAD REVIEW</span><h2>${esc(lead.business_name || 'Unnamed business')}</h2><p>${esc([lead.city, lead.website].filter(Boolean).join(' · ') || 'Business details')}</p></div><span class="review-status"><i data-lucide="clock-3"></i> Needs review</span></header>
+    <div class="qualification-detail-body"><section class="qualification-section"><h3><i data-lucide="building-2"></i> Business information</h3><div class="qualification-info-grid">${field('Website',lead.website,'globe-2')}${field('Business email',lead.email,'mail')}${field('Business phone',lead.phone,'phone')}${field('Business model / notes',lead.notes || lead.qualification_reason,'notebook-pen')}</div></section>
+    <section class="qualification-section"><h3><i data-lucide="user-round"></i> Decision maker</h3><div class="qualification-info-grid">${field('Name',lead.decision_maker_name,'user-round')}${field('Job title',lead.decision_maker_title,'briefcase-business')}${field('Email',lead.decision_maker_email,'mail')}${field('Phone',lead.decision_maker_phone,'phone')}${field('LinkedIn',lead.linkedin_profile ? `<a href="${esc(lead.linkedin_profile)}" target="_blank" rel="noopener">Open profile ↗</a>` : '', 'linkedin', true)}${field('Hiring signal',lead.hiring_status,'users-round')}</div></section>
+    <section class="qualification-section"><h3><i data-lucide="files"></i> Public evidence</h3>${source ? `<a class="qualification-source" href="${esc(source)}" target="_blank" rel="noopener"><i data-lucide="external-link"></i><span><strong>Open source record</strong><small>${esc(source)}</small></span></a>` : '<p class="qualification-unverified">No public source URL attached. Run research to find evidence.</p>'}<p class="qualification-reason">${esc(lead.qualification_reason || 'Review decision-maker identity and supporting evidence before qualification.')}</p></section>
+    <footer class="qualification-review-actions"><button class="btn btn-secondary" onclick="researchQueueLead(${lead.id}, this)"><i data-lucide="search-check"></i> Research lead</button><div><button class="btn btn-secondary" onclick="rejectQueueLead(${lead.id})">Reject</button><button class="btn btn-primary" ${ready ? '' : 'disabled title="Requires decision-maker name, job title, and public source"'} onclick="qualifyQueueLead(${lead.id})"><i data-lucide="badge-check"></i> Qualify lead</button></div></footer></div>`;
+  if (window.lucide) lucide.createIcons();
 }
 
 function renderSmallPagination(id, pages, current, callback) {

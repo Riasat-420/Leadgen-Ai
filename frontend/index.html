@@ -5,10 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Leadgen — Business Research</title>
   <meta name="description" content="Research businesses, verify decision makers, and review qualified leads." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Mulish:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <!-- Lucide Icons — clean 2D line icons -->
   <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
   <link rel="stylesheet" href="css/style.css" />
-  <link rel="stylesheet" href="css/brand.css?v=20261228-7" />
+  <link rel="stylesheet" href="css/brand.css?v=20261228-8" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -305,23 +308,8 @@
     </div>
 
     <section id="leads-qualification-panel" class="leads-tab-panel" hidden>
-      <div class="card table-card">
-        <div class="card-header">
-          <div><h2 class="card-title">Qualification queue</h2><p class="tab-help">Review public evidence and decision-maker details before qualifying a lead.</p></div>
-          <div style="display:flex;gap:8px;align-items:center">
-            <select class="filter-select" id="qualification-job-filter" onchange="loadQualificationQueue(1)"><option value="">All batches</option></select>
-            <button class="table-pan-btn" type="button" title="Scroll table left" aria-label="Scroll qualification table left" onclick="panLeadTable('qualification-table-wrap',-1)"><i data-lucide="chevron-left"></i></button>
-            <button class="table-pan-btn" type="button" title="Scroll table right" aria-label="Scroll qualification table right" onclick="panLeadTable('qualification-table-wrap',1)"><i data-lucide="chevron-right"></i></button>
-            <button class="btn btn-sm" onclick="loadQualificationQueue(1)">Refresh</button>
-          </div>
-        </div>
-        <div class="table-wrap lead-horizontal-scroll" id="qualification-table-wrap" tabindex="0" aria-label="Qualification leads table. Scroll horizontally to see all columns."><table class="leads-table qualification-table">
-          <thead><tr><th>Business</th><th>Decision maker</th><th>Contact</th><th>Evidence</th><th>Research</th><th>Review</th></tr></thead>
-          <tbody id="qualification-tbody"><tr><td colspan="6" class="empty-state">Loading qualification queue…</td></tr></tbody>
-        </table></div>
-        <div class="table-scroll-controls"><span><i data-lucide="move-horizontal"></i> More columns off screen</span><div><button type="button" onclick="panLeadTable('qualification-table-wrap',-1)">← Scroll left</button><button type="button" onclick="panLeadTable('qualification-table-wrap',1)">Scroll right →</button></div></div>
-        <div class="pagination" id="qualification-pagination"></div>
-      </div>
+      <div class="qualification-heading"><div><span class="workspace-eyebrow">REVIEW WORKSPACE</span><h2>Qualification queue</h2><p>Check the public evidence and contact details before qualifying each lead.</p></div><div class="qualification-toolbar"><select class="filter-select" id="qualification-job-filter" onchange="loadQualificationQueue(1)"><option value="">All batches</option></select><button class="btn btn-sm" onclick="loadQualificationQueue(1)"><i data-lucide="refresh-cw"></i> Refresh</button></div></div>
+      <div class="qualification-layout"><div class="qualification-queue"><div class="qualification-queue-head"><strong>Needs review</strong><span id="qualification-queue-count">0 leads</span></div><div id="qualification-tbody" class="qualification-queue-list"><div class="empty-state">Loading qualification queue…</div></div><div class="pagination" id="qualification-pagination"></div></div><article class="qualification-detail" id="qualification-detail"><div class="qualification-detail-empty"><span class="detail-empty-icon"><i data-lucide="scan-search"></i></span><h3>Select a lead to review</h3><p>Choose a lead from the queue to see its business details, decision maker, and public evidence.</p></div></article></div>
     </section>
 
     <section id="leads-spreadsheet-panel" class="leads-tab-panel" hidden>
