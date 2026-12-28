@@ -230,9 +230,9 @@ body { background: var(--bg); color: var(--text); letter-spacing: -.01em; font-f
 .qualification-card-bottom { padding-top:6px; border-top:1px solid rgba(40,40,30,.07); text-transform:capitalize; }
 .qualification-card-bottom [data-lucide] { width:14px; height:14px; }
 .qualification-queue-list { gap:10px; padding:12px; background:#f7f6f1; }
-.qualification-lead-card { flex:0 0 auto; gap:8px; padding:13px; background:#fff; border:1px solid #e5e2d9; border-radius:9px; box-shadow:0 1px 2px rgba(31,31,25,.035); }
-.qualification-lead-card:hover { transform:translateY(-1px); border-color:#d5c681; box-shadow:0 3px 10px rgba(31,31,25,.07); }
-.qualification-lead-card.active { border-color:#d9ae16; background:#fffdf7; box-shadow:inset 3px 0 #e6b900,0 2px 8px rgba(31,31,25,.06); }
+.qualification-lead-card { position:relative; display:flex; flex:0 0 auto; box-sizing:border-box; gap:9px; width:100%; min-height:118px; margin:0; padding:14px; overflow:hidden; background:#fff; border:1px solid #dedbd2; border-radius:10px; box-shadow:0 1px 2px rgba(31,31,25,.04); }
+.qualification-lead-card:hover { border-color:#cdbb75; background:#fff; box-shadow:0 2px 5px rgba(31,31,25,.07); }
+.qualification-lead-card.active { border:2px solid #d9ae16; padding:13px; background:#fffdf7; box-shadow:inset 3px 0 #e6b900; }
 .qualification-card-top strong { flex:1; white-space:normal; line-height:1.35; }
 .qualification-score { flex:0 0 auto; padding:3px 7px; border-radius:5px; background:#f0eee7; color:#55564f; font-size:9px; font-weight:650; }
 .qualification-card-meta { font-size:10px; }
