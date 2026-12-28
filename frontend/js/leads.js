@@ -24,6 +24,15 @@ function switchLeadsTab(tab, button) {
   if (tab === 'spreadsheet') loadLeadSpreadsheet(1);
 }
 
+async function openJobSpreadsheet(jobId = '') {
+  showView('leads');
+  await loadLeadJobFilter();
+  fillBatchSelect('spreadsheet-job-filter');
+  const select = document.getElementById('spreadsheet-job-filter');
+  if (select) select.value = jobId ? String(jobId) : '';
+  switchLeadsTab('spreadsheet', document.getElementById('leads-spreadsheet-tab'));
+}
+
 function fillBatchSelect(selectId) {
   const select = document.getElementById(selectId);
   const source = document.getElementById('filter-job');

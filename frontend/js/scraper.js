@@ -244,6 +244,7 @@ async function loadJobs() {
               ${job.status === 'paused' ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'resume')">Resume</button>` : ''}
               ${['running','paused','pending'].includes(job.status) ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'cancel')" style="color:var(--amber)">Cancel</button>` : ''}
               <a class="btn btn-sm" href="${API.jobExportUrl(job.id)}" download>Export</a>
+              <button class="btn btn-sm" onclick="openJobSpreadsheet(${job.id})">Spreadsheet</button>
               ${job.status !== 'running' && job.status !== 'paused' && job.status !== 'pending' ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'delete')" style="color:var(--red)">Delete</button>` : ''}
             </div>
           </td>

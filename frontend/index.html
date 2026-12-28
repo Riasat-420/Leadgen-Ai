@@ -189,7 +189,7 @@
     <div class="leads-tabs" role="tablist" aria-label="Lead views">
       <button class="leads-tab active" type="button" role="tab" aria-selected="true" onclick="switchLeadsTab('all', this)">All Leads</button>
       <button class="leads-tab" type="button" role="tab" aria-selected="false" onclick="switchLeadsTab('qualification', this)">Qualification <span class="tab-count" id="qualification-tab-count">0</span></button>
-      <button class="leads-tab" type="button" role="tab" aria-selected="false" onclick="switchLeadsTab('spreadsheet', this)">Spreadsheet</button>
+      <button class="leads-tab" id="leads-spreadsheet-tab" type="button" role="tab" aria-selected="false" onclick="switchLeadsTab('spreadsheet', this)">Spreadsheet</button>
     </div>
 
     <div id="leads-all-panel" class="leads-tab-panel">
@@ -256,6 +256,7 @@
       <div class="card-header">
         <h2 class="card-title">All Leads <span class="count-badge" id="leads-count">0</span></h2>
         <div style="display:flex;align-items:center;gap:8px">
+          <button class="btn btn-sm leads-spreadsheet-shortcut" onclick="openJobSpreadsheet()">View all in spreadsheet</button>
           <input id="leads-csv-file" type="file" accept=".csv,text/csv" hidden onchange="importLeadsCsv(this)" />
           <button class="btn btn-sm" onclick="document.getElementById('leads-csv-file').click()">Import lead CSV</button>
         <div class="bulk-actions" id="bulk-actions" style="display:none; gap: 8px;">
@@ -466,6 +467,7 @@
         <button class="btn btn-sm" onclick="loadJobs()">
           <i data-lucide="refresh-cw"></i> Refresh
         </button>
+        <button class="btn btn-sm leads-spreadsheet-shortcut" onclick="openJobSpreadsheet()">View all leads in spreadsheet</button>
       </div>
       <div class="table-wrap">
         <table class="leads-table" id="jobs-table">
@@ -1042,7 +1044,7 @@
 <script src="js/api.js?v=20261217-2"></script>
 <script src="js/app.js?v=20261218-1"></script>
 <script src="js/leads.js?v=20261228-1"></script>
-<script src="js/scraper.js?v=20261218-1"></script>
+<script src="js/scraper.js?v=20261228-2"></script>
 <script src="js/outreach.js?v=20261217-2"></script>
 <script src="js/settings.js?v=20261217-2"></script>
 <script src="js/inbox.js?v=20261217-2"></script>
