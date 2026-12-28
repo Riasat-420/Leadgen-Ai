@@ -19,6 +19,7 @@ from scrapers.jobspy_adapter import available as jobspy_available, scrape as scr
 from scrapers.providers import crawl_with_fallback, public_search
 from scrapers.estate_agents import is_agency, search_agents, match_manager
 from scrapers.site_crawler import apply_crawl
+from research.openai_research import apply_research as apply_openai_research, credentials as openai_credentials, deep_research_lead
 
 
 def _json_safe(value: Any):
@@ -119,6 +120,7 @@ def _auto_qualify(lead: Lead, checks: dict, qualified_mode: bool) -> dict:
     social = checks.get('social_profiles', {})
     hiring = checks.get('hiring_signals', {})
     gemini = checks.get('gemini', {})
+    openai = checks.get('openai_research', {})
     points = []
     score = 0
     if website.get('status') in {'completed', 'partial'} and website.get('pages', 0) > 0:
@@ -133,13 +135,19 @@ def _auto_qualify(lead: Lead, checks: dict, qualified_mode: bool) -> dict:
         score += 15; points.append('public hiring signal found')
     if gemini.get('status') == 'completed':
         score += 15; points.append('Gemini enrichment completed')
+    openai_sources = openai.get('sources', [])
+    if openai.get('status') == 'completed' and len(openai_sources) >= 2:
+        score += 20; points.append('OpenAI web research returned multiple cited sources')
+
+    researched_company = (
+        website.get('status') in {'completed', 'partial'} and website.get('pages', 0) > 0
+    ) or (openai.get('status') == 'completed' and len(openai_sources) >= 2)
 
     # Qualified mode requires a named decision-maker, a role, and a source URL.
     # Missing details stay in needs_review; the crawler never invents a person.
     qualified = bool(
         checks.get('pipeline', {}).get('status') != 'failed'
-        and website.get('status') in {'completed', 'partial'}
-        and website.get('pages', 0) > 0
+        and researched_company
         and decision.get('name')
         and decision.get('title')
         and decision.get('source_urls')
@@ -312,6 +320,20 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
                                 'error': analysis.get('analysis_error')}
         else:
             checks['gemini'] = {'status': 'not_configured'}
+
+        # 5. Source-cited OpenAI Deep Research, when the user configures a key.
+        openai_key, openai_model = openai_credentials()
+        if openai_key:
+            try:
+                openai_result = await deep_research_lead(lead)
+                apply_openai_research(lead, openai_result, checks, source_urls)
+            except Exception as exc:
+                checks['openai_research'] = {
+                    'status': 'failed', 'model': openai_model,
+                    'error': f'{type(exc).__name__}: {str(exc)[:500]}',
+                }
+        else:
+            checks['openai_research'] = {'status': 'not_configured'}
 
         _pitch_notes(lead, checks, analysis if gemini_key and checks['gemini'].get('status') == 'completed' else None)
 

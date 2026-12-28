@@ -962,6 +962,31 @@
         </div>
       </div>
 
+      <div class="card" style="padding:24px;">
+        <div style="border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:20px;">
+          <h2 style="font-size:16px;font-weight:600;color:var(--text);margin:0;display:flex;align-items:center;gap:8px;">
+            <i data-lucide="scan-search" style="width:18px;height:18px;color:var(--primary);"></i> OpenAI Deep Research
+          </h2>
+          <p style="font-size:12px;color:var(--text-3);margin-top:4px;">Use public web search to verify UK business models, decision makers, contact details, hiring signals, and caller pitch notes. Only cited findings can support qualification. Research calls use your OpenAI API billing.</p>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr;gap:16px;margin-bottom:20px;">
+          <div class="form-group" style="margin:0;">
+            <label class="form-label" for="sett-openai-key">OpenAI API Key</label>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;">
+              <input type="password" id="sett-openai-key" class="form-input" autocomplete="off" placeholder="Enter your OpenAI API key (sk-...)" style="flex:1;min-width:220px;" />
+              <button class="btn btn-secondary" onclick="testOpenAI()" id="test-openai-btn" type="button" style="padding:10px 16px;white-space:nowrap;display:flex;align-items:center;gap:4px;">
+                <i data-lucide="shield-check" style="width:14px;height:14px;"></i> Test Key
+              </button>
+            </div>
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label class="form-label" for="sett-openai-model">Research Model</label>
+            <input type="text" id="sett-openai-model" class="form-input" placeholder="o4-mini-deep-research" />
+            <small style="display:block;margin-top:5px;color:var(--text-3);">Default: o4-mini-deep-research. The lead research pass runs when you start or re-run enrichment.</small>
+          </div>
+        </div>
+      </div>
+
       <!-- Action Panel -->
       <div style="display:flex;justify-content:end;gap:12px;">
         <button class="btn btn-secondary" onclick="testConnection()" id="test-conn-btn" style="padding:10px 20px;">
@@ -1050,12 +1075,12 @@
 <!-- ── Toast ─────────────────────────────────────────────── -->
 <div class="toast-container" id="toast-container"></div>
 
-<script src="js/api.js?v=20261217-2"></script>
+<script src="js/api.js?v=20261228-1"></script>
 <script src="js/app.js?v=20261218-1"></script>
 <script src="js/leads.js?v=20261228-4"></script>
-<script src="js/scraper.js?v=20261228-2"></script>
+<script src="js/scraper.js?v=20261228-3"></script>
 <script src="js/outreach.js?v=20261217-2"></script>
-<script src="js/settings.js?v=20261217-2"></script>
+<script src="js/settings.js?v=20261228-1"></script>
 <script src="js/inbox.js?v=20261217-2"></script>
 <!-- Initialize Lucide icons after all content is loaded -->
 <script>lucide.createIcons();</script>

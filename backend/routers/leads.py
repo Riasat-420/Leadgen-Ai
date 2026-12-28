@@ -78,9 +78,28 @@ async def research_decision_maker(lead_id: int, db: Session = Depends(get_db)):
                 lead.decision_maker_title = parts[role_index][:120]
                 lead.linkedin_profile = item.get('url')
                 break
+    deep_research = None
+    try:
+        from research.openai_research import credentials, deep_research_lead, apply_research
+        openai_key, openai_model = credentials()
+        if openai_key:
+            checks = json.loads(lead.research_checks) if lead.research_checks else {}
+            if not isinstance(checks, dict):
+                checks = {}
+            source_urls = []
+            deep_research = await deep_research_lead(lead)
+            apply_research(lead, deep_research, checks, source_urls)
+            from research.pipeline import _auto_qualify
+            checks['qualification'] = _auto_qualify(lead, checks, qualified_mode=True)
+            existing_urls = [url.strip() for url in (lead.source_urls or '').splitlines() if url.strip()]
+            lead.source_urls = '\n'.join(dict.fromkeys(existing_urls + source_urls)) or None
+            lead.research_checks = json.dumps(checks, ensure_ascii=False)
+    except Exception as exc:
+        deep_research = {"status": "failed", "error": f"{type(exc).__name__}: {str(exc)[:500]}",
+                         "model": locals().get("openai_model")}
     db.commit()
     return {"lead_id": lead.id, "provider": result.get('provider'), "evidence": evidence,
-            "errors": result.get('errors', [])}
+            "errors": result.get('errors', []), "openai_research": deep_research}
 
 
 # ── Pydantic Schemas ───────────────────────────────────────

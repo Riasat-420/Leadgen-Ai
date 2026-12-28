@@ -245,6 +245,7 @@ async function loadJobs() {
               ${['running','paused','pending'].includes(job.status) ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'cancel')" style="color:var(--amber)">Cancel</button>` : ''}
               <a class="btn btn-sm" href="${API.jobExportUrl(job.id)}" download>Export</a>
               <button class="btn btn-sm" onclick="openJobSpreadsheet(${job.id})">Spreadsheet</button>
+              <button class="btn btn-sm" onclick="researchBatchDeeply(${job.id})">Deep research</button>
               ${job.status !== 'running' && job.status !== 'paused' && job.status !== 'pending' ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'delete')" style="color:var(--red)">Delete</button>` : ''}
             </div>
           </td>
@@ -253,6 +254,17 @@ async function loadJobs() {
     if (window.lucide) lucide.createIcons();
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="7" class="empty-state">Error: ${esc(e.message)}</td></tr>`;
+  }
+}
+
+async function researchBatchDeeply(jobId) {
+  if (!confirm(`Re-run public research for every lead in batch #${jobId}? If an OpenAI key is configured, this uses your OpenAI API billing.`)) return;
+  try {
+    await API.researchBatch(jobId);
+    toast(`Deep research started for batch #${jobId}`, 'success');
+    loadJobs();
+  } catch (error) {
+    toast(error.message || 'Could not start batch research', 'error');
   }
 }
 

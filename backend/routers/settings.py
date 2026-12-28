@@ -6,6 +6,7 @@ import ssl
 import json
 import os
 import uuid
+import httpx
 from scrapers import apify_maps
 from config import ENABLE_OUTREACH
 from typing import Optional
@@ -102,11 +103,14 @@ class SettingsUpdate(BaseModel):
     imap_port: str = ""
     gemini_api_key: Optional[str] = ""
     gemini_model: Optional[str] = ""
+    openai_api_key: Optional[str] = ""
+    openai_model: Optional[str] = ""
 
 
 @router.get("")
 def get_settings():
     gemini_key = get_setting("gemini_api_key", "")
+    openai_key = get_setting("openai_api_key", "") or os.getenv("OPENAI_API_KEY", "")
     return {
         "smtp_host": get_setting("smtp_host", ""),
         "smtp_port": get_setting("smtp_port", "587"),
@@ -118,6 +122,9 @@ def get_settings():
         "imap_port": get_setting("imap_port", "993"),
         "gemini_model": get_setting("gemini_model", os.getenv("GEMINI_MODEL", "gemini-3.8-flash")),
         "outreach_enabled": ENABLE_OUTREACH,
+        "openai_api_key_configured": bool(openai_key),
+        "openai_api_key": MASK if openai_key else "",
+        "openai_model": get_setting("openai_model", os.getenv("OPENAI_MODEL", "o4-mini-deep-research")),
         "gemini_api_key_configured": bool(gemini_key),
         "gemini_api_key": "●●●●●●●●" if gemini_key else "",
     }
@@ -145,8 +152,38 @@ def update_settings(update: SettingsUpdate):
     # An empty field means "keep the saved key". Keys are never returned to the browser.
     if update.gemini_model and update.gemini_model.strip():
         set_setting("gemini_model", update.gemini_model.strip())
+
+    openai_key = (update.openai_api_key or "").strip()
+    if openai_key and not _is_masked(openai_key):
+        set_setting("openai_api_key", openai_key)
+    if update.openai_model and update.openai_model.strip():
+        set_setting("openai_model", update.openai_model.strip())
         
     return {"message": "Settings updated successfully"}
+
+
+@router.post("/test-openai")
+def test_openai_connection(update: SettingsUpdate):
+    key = (update.openai_api_key or "").strip()
+    if _is_masked(key):
+        key = get_setting("openai_api_key", "") or os.getenv("OPENAI_API_KEY", "")
+    if not key:
+        raise HTTPException(status_code=400, detail="OpenAI API key is empty. Enter a key first.")
+    model = (update.openai_model or "").strip() or get_setting("openai_model", os.getenv("OPENAI_MODEL", "o4-mini-deep-research"))
+    try:
+        response = httpx.get("https://api.openai.com/v1/models",
+                             headers={"Authorization": f"Bearer {key}"}, timeout=20)
+        if response.is_error:
+            try:
+                detail = response.json().get("error", {}).get("message", "")
+            except Exception:
+                detail = ""
+            raise HTTPException(status_code=400, detail=f"OpenAI API key validation failed: {detail or response.status_code}")
+        return {"success": True, "model": model, "message": f"OpenAI API key is valid. Research model set to {model}."}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not validate OpenAI API key: {type(exc).__name__}")
 
 
 @router.post("/test-gemini")

@@ -74,6 +74,7 @@ const API = {
   async deleteJob(id)            { return this.del(`/api/scrape/${id}`); },
   jobExportUrl(id)               { return `${this.BASE}/api/scrape/${id}/export`; },
   async getTargets()             { return this.get('/api/scrape/targets'); },
+  async researchBatch(id)        { return this.post(`/api/research/jobs/${id}/backfill?force=true`, {}); },
 
   // ── Outreach ──────────────────────────────────────────
   async sendEmail(d)         { return this.post('/api/outreach/send-email', d); },
