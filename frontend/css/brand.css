@@ -177,6 +177,19 @@ body { background: var(--bg); color: var(--text); letter-spacing: -.01em; }
   .table-scroll-controls button { flex:1; min-height:38px; }
 }
 .page-btn.active { color: #222019; border-color: var(--primary); }
+.pagination.compact-pagination { align-items:center; justify-content:space-between; gap:12px; min-height:56px; padding:10px 18px; }
+.compact-page-status { color:var(--text-3); font-size:12px; font-variant-numeric:tabular-nums; }
+.compact-page-status strong { color:var(--text); font-weight:700; }
+.compact-page-controls { display:flex; align-items:center; gap:5px; }
+.compact-page-controls .page-btn { width:34px; height:34px; background:#fff; color:var(--text-2); }
+.compact-page-controls .page-btn:hover:not(:disabled) { border-color:#d5b63e; background:var(--primary-dim); color:var(--text); }
+.compact-page-controls .page-btn:disabled { opacity:.4; cursor:not-allowed; }
+.compact-page-controls [data-lucide] { width:15px; height:15px; }
+@media (max-width:480px) {
+  .pagination.compact-pagination { padding:10px 12px; }
+  .compact-page-controls { gap:4px; }
+  .compact-page-controls .page-btn { width:32px; height:32px; }
+}
 .modal, .modal-content { background: var(--surface); color: var(--text); border-color: var(--border); }
 .modal-overlay { background: rgba(28,29,25,.52); backdrop-filter: blur(3px); }
 .status-dot.online { box-shadow: 0 0 0 3px rgba(38,129,94,.12); animation: none; }

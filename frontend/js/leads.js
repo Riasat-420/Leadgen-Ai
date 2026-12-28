@@ -79,7 +79,17 @@ async function loadQualificationQueue(page = 1) {
 
 function renderSmallPagination(id, pages, current, callback) {
   const el = document.getElementById(id);
-  el.innerHTML = pages > 1 ? Array.from({length: pages}, (_, i) => i + 1).map(n => `<button class="page-btn ${n === current ? 'active' : ''}" onclick="${callback.name}(${n})">${n}</button>`).join('') : '';
+  if (pages <= 1) { el.innerHTML = ''; el.classList.remove('compact-pagination'); return; }
+  const name = callback.name;
+  el.classList.add('compact-pagination');
+  el.innerHTML = `<span class="compact-page-status">Page <strong>${current.toLocaleString()}</strong> of <strong>${pages.toLocaleString()}</strong></span>
+    <div class="compact-page-controls">
+      <button class="page-btn" aria-label="First page" title="First page" ${current <= 1 ? 'disabled' : ''} onclick="${name}(1)"><i data-lucide="chevrons-left"></i></button>
+      <button class="page-btn" aria-label="Previous page" title="Previous page" ${current <= 1 ? 'disabled' : ''} onclick="${name}(${Math.max(1,current - 1)})"><i data-lucide="chevron-left"></i></button>
+      <button class="page-btn" aria-label="Next page" title="Next page" ${current >= pages ? 'disabled' : ''} onclick="${name}(${Math.min(pages,current + 1)})"><i data-lucide="chevron-right"></i></button>
+      <button class="page-btn" aria-label="Last page" title="Last page" ${current >= pages ? 'disabled' : ''} onclick="${name}(${pages})"><i data-lucide="chevrons-right"></i></button>
+    </div>`;
+  if (window.lucide) lucide.createIcons();
 }
 
 async function researchQueueLead(id, button) {
