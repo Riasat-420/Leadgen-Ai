@@ -11,7 +11,7 @@
   <!-- Lucide Icons — clean 2D line icons -->
   <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
   <link rel="stylesheet" href="css/style.css" />
-  <link rel="stylesheet" href="css/brand.css?v=20261228-10" />
+  <link rel="stylesheet" href="css/brand.css?v=20261228-11" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -19,13 +19,7 @@
 <!-- ── Sidebar ─────────────────────────────────────────── -->
 <aside class="sidebar" id="sidebar">
   <div class="sidebar-logo">
-    <div class="logo-icon">
-      <i data-lucide="zap"></i>
-    </div>
-    <div>
-      <div class="logo-title">Leadgen</div>
-      <div class="logo-sub">Business Research</div>
-    </div>
+    <a href="#dashboard" class="leadgen-logo-frame" aria-label="Leadgen AI by Dev Riasat"><img src="/leadgen-logo.png" alt="Leadgen AI by Dev Riasat"></a>
   </div>
 
   <nav class="sidebar-nav">
@@ -263,9 +257,10 @@
         <h2 class="card-title">All Leads <span class="count-badge" id="leads-count">0</span></h2>
         <div style="display:flex;align-items:center;gap:8px">
           <button class="btn btn-sm leads-spreadsheet-shortcut" onclick="openJobSpreadsheet()">View all in spreadsheet</button>
-          <input id="leads-csv-file" type="file" accept=".csv,text/csv" hidden onchange="importLeadsCsv(this)" />
-          <button class="btn btn-sm" onclick="document.getElementById('leads-csv-file').click()">Import lead CSV</button>
+          <input id="leads-csv-file" type="file" accept=".csv,.xlsx,text/csv" hidden onchange="importLeadsCsv(this)" />
+          <button class="btn btn-sm" onclick="document.getElementById('leads-csv-file').click()">Import lead CSV / Excel</button>
         <div class="bulk-actions" id="bulk-actions" style="display:none; gap: 8px;">
+          <button class="btn btn-primary btn-sm" onclick="bulkQualifyExisting()"><i data-lucide="badge-check"></i> Qualify Selected (Free)</button>
           <button class="btn btn-sm" onclick="bulkAnalyze()">
             <i data-lucide="cpu"></i> Analyze Selected
           </button>
@@ -308,7 +303,14 @@
     </div>
 
     <section id="leads-qualification-panel" class="leads-tab-panel" hidden>
-      <div class="qualification-heading"><div><span class="workspace-eyebrow">REVIEW WORKSPACE</span><h2>Qualification queue</h2><p>Check the public evidence and contact details before qualifying each lead.</p></div><div class="qualification-toolbar"><select class="filter-select" id="qualification-job-filter" onchange="loadQualificationQueue(1)"><option value="">All batches</option></select><button class="btn btn-sm" onclick="loadQualificationQueue(1)"><i data-lucide="refresh-cw"></i> Refresh</button></div></div>
+      <div class="qualification-heading"><div><span class="workspace-eyebrow">REVIEW WORKSPACE</span><h2>Qualification queue</h2><p>Check the public evidence and contact details before qualifying each lead.</p></div><div class="qualification-toolbar"><select class="filter-select" id="qualification-job-filter" onchange="loadQualificationQueue(1)"><option value="">All batches</option></select><button class="btn btn-sm" onclick="loadQualificationQueue(1)"><i data-lucide="refresh-cw"></i> Refresh</button>
+        <button class="btn btn-primary btn-sm" onclick="qualifyExistingQueue()"><i data-lucide="sparkles"></i> Qualify next 100 (Free)</button></div></div>
+      <div class="qualification-job-status" id="qualification-job-status" role="status" aria-live="polite" hidden></div>
+      <div class="qualification-target-fields" style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0 16px">
+        <label>Niche for imported or existing leads <input class="form-input" id="existing-qualification-niche" placeholder="e.g. Estate agents"></label>
+        <label>Target region/city <input class="form-input" id="existing-qualification-city" placeholder="e.g. UK or Manchester"></label>
+        <small style="align-self:center;color:var(--text-3)">Leave blank to use the original lead or batch scope. Free public-source research only.</small>
+      </div>
       <div class="qualification-layout"><div class="qualification-queue"><div class="qualification-queue-head"><strong>Needs review</strong><span id="qualification-queue-count">0 leads</span></div><div id="qualification-tbody" class="qualification-queue-list"><div class="empty-state">Loading qualification queue…</div></div><div class="pagination" id="qualification-pagination"></div></div><article class="qualification-detail" id="qualification-detail"><div class="qualification-detail-empty"><span class="detail-empty-icon"><i data-lucide="scan-search"></i></span><h3>Select a lead to review</h3><p>Choose a lead from the queue to see its business details, decision maker, and public evidence.</p></div></article></div>
     </section>
 
@@ -318,6 +320,7 @@
           <div><h2 class="card-title">Lead spreadsheet</h2><p class="tab-help">Edit a cell and press Enter or leave the cell to save. Select cells and copy with Ctrl+C.</p></div>
           <div style="display:flex;gap:8px;align-items:center">
             <select class="filter-select" id="spreadsheet-job-filter" onchange="loadLeadSpreadsheet(1)"><option value="">All batches</option></select>
+            <select class="filter-select" id="spreadsheet-quality-filter" onchange="loadLeadSpreadsheet(1)"><option value="qualified">Verified qualified only</option><option value="research">All research candidates (unverified)</option></select>
             <button class="table-pan-btn" type="button" title="Scroll table left" aria-label="Scroll spreadsheet left" onclick="panLeadTable('spreadsheet-table-wrap',-1)"><i data-lucide="chevron-left"></i></button>
             <button class="table-pan-btn" type="button" title="Scroll table right" aria-label="Scroll spreadsheet right" onclick="panLeadTable('spreadsheet-table-wrap',1)"><i data-lucide="chevron-right"></i></button>
             <button class="btn btn-sm" onclick="copyLeadSpreadsheet()">Copy page</button>
@@ -373,7 +376,7 @@
               <input type="text" id="scrape-country" class="form-input" placeholder="e.g. UAE, Canada" />
             </div>
             <div class="form-group">
-              <label class="form-label" for="scrape-max">Max Results</label>
+              <label class="form-label" for="scrape-max">Target qualified leads / raw research limit</label>
               <input type="number" id="scrape-max" class="form-input" value="150" min="1" max="200" />
             </div>
             <div class="form-group">
@@ -393,8 +396,14 @@
                 <option value="research">Research-only batch</option>
               </select>
               <div style="font-size:11px;color:var(--text-3);margin-top:6px;line-height:1.4">
-                Qualified mode requires a named decision-maker, job title, and public source URL. Leads without verifiable details stay in review.
+                Qualified mode verifies company identity, niche and location plus separate business and named decision-maker emails and work phones. Missing or duplicate contacts stay in review. No paid AI calls in free mode.
               </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="tracker-exclusions">Master tracker duplicate exclusions (optional)</label>
+              <input id="tracker-exclusions" type="file" accept=".xlsx,.csv" class="form-input" onchange="uploadTrackerExclusions(this)" />
+              <small>Upload your current tracker Excel/CSV export. Only hashed company names, domains and business phone identities are stored locally for duplicates. No sheet is changed.</small>
+              <div id="tracker-exclusions-status" aria-live="polite"></div>
             </div>
             <button class="btn btn-primary btn-full" id="scrape-btn" onclick="startScrape()">
               <i data-lucide="play"></i> Start Scraping

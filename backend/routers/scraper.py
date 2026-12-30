@@ -25,6 +25,8 @@ from scrapers.linkedin_scraper import scrape_linkedin
 from scrapers.fiverr_scraper import scrape_fiverr
 from config import DEFAULT_TARGETS, DEFAULT_MAX_RESULTS
 from research.pipeline import process_job_leads, _pitch_notes
+from research.qualification import assess, phone, company_key, host
+from verification_xlsx import workbook
 
 router = APIRouter(prefix="/api/scrape", tags=["scraper"])
 
@@ -37,6 +39,7 @@ class ScrapeRequest(BaseModel):
     country: str = Field(default='Unknown', max_length=120)
     keywords: str = Field(default='', max_length=400)
     max_results: int = Field(default=150, ge=1, le=200)
+    allow_paid: bool = False
     batch_size: Optional[int] = Field(default=None, ge=1, le=200)
 
 
@@ -62,6 +65,10 @@ def _job_to_dict(job: ScrapeJob) -> dict:
         "leads_found": job.leads_found,
         "leads_scraped": job.leads_scraped,
         "qualified_count": payload.get('qualified_count'),
+        "eligible_candidates": payload.get('eligible_candidates'),
+        "foreign_skipped": payload.get('foreign_skipped'),
+        "duplicate_skipped": payload.get('duplicate_skipped'),
+        "search_scopes": payload.get('search_scopes'),
         "progress": job.progress,
         "error_message": job.error_message,
         "started_at": job.started_at.isoformat() if job.started_at else None,
@@ -118,6 +125,8 @@ def start_scrape(req: ScrapeRequest, background_tasks: BackgroundTasks,
     # website enrichment uses the configured Firecrawl/local provider chain.
     # Apify is only launched when the user explicitly selects it.
     if req.provider == "apify":
+        if not req.allow_paid:
+            raise HTTPException(400, "Apify may incur charges. Explicit paid-run approval is required.")
         if not 1 <= limit <= 100 or not req.city.strip() or not req.category.strip():
             raise HTTPException(400, "Provide a category, city and 1–100 results.")
         try:
@@ -339,25 +348,40 @@ def delete_job(job_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/{job_id}/export")
-def export_job(job_id: int, db: Session = Depends(get_db)):
+def export_job(job_id: int, db: Session = Depends(get_db), file_format: Literal['xlsx','csv']='csv'):
     job = _get_job_or_404(job_id, db)
     leads = (db.query(Lead).filter(Lead.scrape_job_id == job_id)
              .order_by(Lead.created_at.asc(), Lead.id.asc()).all())
+    payload=json.loads(job.task_payload or '{}')
+    strict=payload.get('mode')=='qualified'
     headers = [
         "Company Name", "Company Website", "Business Email", "Business Phone",
         "Decision-maker Name", "Decision-maker Job Title", "Decision-maker Email",
         "Decision-maker Phone", "Caller Name", "Remarks", "LinkedIn Profile", "Note",
         "Hiring Status (Hiring / Not Hiring / Unknown)", "Column 13", "Column 14",
     ]
+    if strict: headers=headers[:13]
     stream = io.StringIO()
     writer = csv.DictWriter(stream, fieldnames=headers)
     writer.writeheader()
+    rows=[headers]
+    audit=[["Company Name","Field","Value","Public source"]]
+    seen=set()
     for lead in leads:
         existing_note = lead.notes
         try:
             checks = json.loads(lead.research_checks or '{}')
         except (TypeError, ValueError):
             checks = {}
+        if strict:
+            if lead.research_status!='completed' or lead.qualification_status!='qualified' or assess(lead,checks)['status']!='qualified':
+                continue
+            key=host(lead.website) or company_key(lead.business_name)
+            if key in seen: continue
+            seen.add(key)
+            if len(rows)-1 >= int(payload.get('limit') or 200): break
+            for field,item in checks.get('contact_evidence',{}).items():
+                audit.append([lead.business_name,field,item.get('value'),item.get('source_url')])
         try:
             analysis = json.loads(lead.enrichment_data or '{}')
         except (TypeError, ValueError):
@@ -365,15 +389,15 @@ def export_job(job_id: int, db: Session = Depends(get_db)):
         _pitch_notes(lead, checks, analysis)
         if lead.notes != existing_note:
             db.add(lead)
-        writer.writerow({
+        row={
             "Company Name": lead.business_name or "",
             "Company Website": lead.website or "",
             "Business Email": lead.email or "",
-            "Business Phone": lead.phone or "",
+            "Business Phone": phone(lead.phone,lead.country or "") or "",
             "Decision-maker Name": lead.decision_maker_name or "",
             "Decision-maker Job Title": lead.decision_maker_title or "",
             "Decision-maker Email": lead.decision_maker_email or "",
-            "Decision-maker Phone": lead.decision_maker_phone or "",
+            "Decision-maker Phone": phone(lead.decision_maker_phone,lead.country or "") or "",
             "Caller Name": "",
             "Remarks": "",
             "LinkedIn Profile": lead.linkedin_profile or "",
@@ -381,9 +405,19 @@ def export_job(job_id: int, db: Session = Depends(get_db)):
             "Hiring Status (Hiring / Not Hiring / Unknown)": lead.hiring_status or "Unknown",
             "Column 13": "",
             "Column 14": "",
-        })
+        }
+        row={h:row[h] for h in headers}
+        rows.append([row[h] for h in headers])
+        # CSV remains an optional compatibility export. Protect spreadsheet
+        # clients from formula injection; XLSX cells are always literal text.
+        writer.writerow({k:("'"+v if isinstance(v,str) and v[:1] in ('=','+','-','@','\t','\r') else v) for k,v in row.items()})
     if db.dirty:
         db.commit()
+    if file_format=='xlsx':
+        sheets=[("Qualified leads" if strict else "Research candidates",rows)]
+        if strict: sheets.append(("Source evidence",audit))
+        return StreamingResponse(iter([workbook(sheets)]),media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                 headers={"Content-Disposition":f"attachment; filename=leadgen_job_{job_id}.xlsx"})
     filename = f"leadgen_job_{job_id}.csv"
     return StreamingResponse(iter([stream.getvalue()]), media_type="text/csv",
                              headers={"Content-Disposition": f"attachment; filename={filename}"})

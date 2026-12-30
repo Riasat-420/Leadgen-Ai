@@ -128,7 +128,8 @@ class PersistenceTest(unittest.TestCase):
         with self.sessions() as db:
             lead=Lead(business_name='Courier',website='https://courier.org');db.add(lead);db.commit();lid=lead.id
         result=dict(status='completed',pages=[],emails=['hello@courier.org'],phones=[],people=[],socials=[],errors=[])
-        with patch.object(crawler,'crawl_website',new=AsyncMock(return_value=result)),TestClient(app) as client:
+        from scrapers import providers
+        with patch.object(providers,'crawl_with_fallback',new=AsyncMock(return_value=result)),TestClient(app) as client:
             response=client.post(f'/api/leads/{lid}/crawl-website')
         self.assertEqual(response.status_code,200)
         with self.sessions() as db:

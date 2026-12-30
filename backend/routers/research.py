@@ -1,12 +1,18 @@
 """Research-provider health and website enrichment endpoints."""
 import json
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query
+import threading
+from uuid import uuid4
+from typing import Optional
+from pydantic import BaseModel, Field
+from sqlalchemy import or_, and_
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query, UploadFile, File
 from sqlalchemy.orm import Session
 
-from database import get_db, Lead, ScrapeJob
+from database import get_db, Lead, ScrapeJob, Setting
 from scrapers.providers import provider_status, crawl_with_fallback
 from research.normalization import identity_keys
-from research.pipeline import process_pending_leads, process_job_leads
+from research.qualification import tracker_exclusions
+from research.pipeline import process_pending_leads, process_job_leads, process_existing_leads
 
 router = APIRouter(prefix="/api/research", tags=["research"])
 
@@ -81,3 +87,98 @@ async def enrich_website(lead_id: int, db: Session = Depends(get_db)):
     return {"lead_id": lead.id, "provider": result.get("provider", "local"),
             "status": result.get("status"), "sources": urls,
             "emails": result.get("emails", []), "phones": result.get("phones", [])}
+
+@router.post("/tracker-exclusions")
+async def import_tracker_exclusions(file: UploadFile=File(...), db: Session=Depends(get_db)):
+    """Import a user-provided tracker snapshot as a deduplication index.
+    Never update or delete existing leads, or send tracker data outside this app.
+    """
+    import csv, io
+    from zipfile import ZipFile
+    data=await file.read(16*1024*1024+1)
+    if len(data)>16*1024*1024: raise HTTPException(400,"Tracker file exceeds 16 MB")
+    filename=(file.filename or "").lower()
+    keys=set(); total=0
+    try:
+        if filename.endswith(".xlsx"):
+            from openpyxl import load_workbook
+            with ZipFile(io.BytesIO(data)) as archive:
+                if sum(i.file_size for i in archive.infolist())>128*1024*1024: raise ValueError("Uncompressed workbook too large")
+            book=load_workbook(io.BytesIO(data),read_only=True,data_only=True,keep_links=False)
+            try:
+                for sheet in book.worksheets:
+                    found,count=tracker_exclusions(sheet.iter_rows(values_only=True))
+                    keys.update(found); total+=count
+            finally: book.close()
+        elif filename.endswith(".csv"):
+            found,total=tracker_exclusions(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
+            keys.update(found)
+        else: raise ValueError("Select an XLSX or CSV tracker export")
+    except Exception as exc:
+        raise HTTPException(400,"Could not read the tracker: "+str(exc)[:200])
+    if not keys: raise HTTPException(400,"No matching Company Name and Business Phone/Website columns found")
+    # Keep historical hashes, so newly exported tracker snapshots are additive.
+    item=db.query(Setting).filter_by(key="tracker_exclusion_keys_v2").first()
+    if item:
+        previous=set(json.loads(item.value or "[]"))
+        keys.update(previous)
+        item.value=json.dumps(sorted(keys))
+    else: db.add(Setting(key="tracker_exclusion_keys_v2",value=json.dumps(sorted(keys))))
+    db.commit()
+    return {"records_read":total,"exclusion_keys":len(keys)}
+
+# Qualification runs are intentionally bounded and use the same zero-credit
+# pipeline as new scrapes. Status is separate from saved lead/caller status.
+_existing_lock=threading.Lock()
+_existing_runs={}
+
+class ExistingQualificationRequest(BaseModel):
+    lead_ids: list[int]=Field(default_factory=list,max_length=100)
+    job_id: Optional[int]=None
+    limit: int=Field(default=100,ge=1,le=100)
+    category: str=Field(default="",max_length=200)
+    city: str=Field(default="",max_length=200)
+
+def _execute_existing(run_id,ids,target):
+    def progress(result):
+        with _existing_lock:
+            run=_existing_runs[run_id]
+            run["processed"]+=1
+            run[result]+=1
+    try:
+        process_existing_leads(ids,target,progress)
+        with _existing_lock: _existing_runs[run_id]["status"]="complete"
+    except Exception:
+        with _existing_lock: _existing_runs[run_id]["status"]="failed"
+
+@router.post("/qualify-existing")
+def qualify_existing(req: ExistingQualificationRequest, background_tasks: BackgroundTasks, db: Session=Depends(get_db)):
+    query=db.query(Lead.id)
+    if req.lead_ids:
+        query=query.filter(Lead.id.in_(req.lead_ids))
+    else:
+        # Includes raw/imported and legacy-qualified rows with no strict evidence.
+        v2=Lead.research_checks.like('%"version": 2%')
+        attempted=Lead.research_checks.like('%"existing_qualification_checked": true%')
+        query=query.filter(or_(Lead.qualification_status.is_(None),Lead.qualification_status=="needs_review",
+                               and_(Lead.qualification_status=="qualified",or_(Lead.research_checks.is_(None),~v2))),
+                           or_(Lead.research_checks.is_(None),~attempted))
+    if req.job_id is not None: query=query.filter(Lead.scrape_job_id==req.job_id)
+    ids=[row.id for row in query.order_by(Lead.id.desc()).limit(req.limit).all()]
+    if not ids: raise HTTPException(400,"No unchecked matching leads. Select individual rows to recheck earlier results.")
+    target={k:v.strip() for k,v in (("category",req.category),("city",req.city)) if v.strip()}
+    with _existing_lock:
+        if any(run["status"]=="running" for run in _existing_runs.values()):
+            raise HTTPException(409,"An existing-lead qualification run is already active.")
+        for key in list(_existing_runs)[:-10]:
+            if _existing_runs[key]["status"]!="running": del _existing_runs[key]
+        run_id=uuid4().hex
+        _existing_runs[run_id]={"run_id":run_id,"status":"running","total":len(ids),"processed":0,"qualified":0,"review":0,"failed":0,"missing":0,"paid":False}
+    background_tasks.add_task(_execute_existing,run_id,ids,target)
+    return dict(_existing_runs[run_id])
+
+@router.get("/qualify-existing/{run_id}")
+def existing_qualification_status(run_id: str):
+    with _existing_lock:
+        if run_id not in _existing_runs: raise HTTPException(404,"Run not found; refresh saved lead status.")
+        return dict(_existing_runs[run_id])

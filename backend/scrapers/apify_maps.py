@@ -152,9 +152,11 @@ def collect(job_id, token, run_id, limit, mode='qualified'):
             batch_query = db.query(Lead).filter_by(scrape_job_id=job_id)
             found = batch_query.count()
             payload = json.loads(job.task_payload or '{}')
-            payload['qualified_count'] = batch_query.filter(Lead.qualification_status == 'qualified').count()
+            payload['qualified_count'] = batch_query.filter_by(qualification_status='qualified',research_status='completed').count()
             job.task_payload = json.dumps(payload)
-            job.leads_scraped, job.leads_found = scraped, found
+            job.leads_scraped, job.leads_found = scraped, payload['qualified_count'] if mode=='qualified' else found
+            if mode=='qualified' and payload['qualified_count']<limit:
+                job.error_message=f"Qualified {payload['qualified_count']} of {limit} requested; review incomplete candidates. No further paid run was launched."
             job.status, job.progress = "completed", 100
             job.completed_at = datetime.datetime.utcnow()
             db.commit()

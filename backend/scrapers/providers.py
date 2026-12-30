@@ -9,7 +9,8 @@ import random
 from bs4 import BeautifulSoup
 from urllib.parse import quote, urlsplit
 from config import FIRECRAWL_API_KEY, FIRECRAWL_BASE_URL, FIRECRAWL_LOCAL, SCRAPE_DELAY_MIN, SCRAPE_DELAY_MAX, SCRAPE_PROXY
-from scrapers.site_crawler import crawl_website, parse_page
+from scrapers.site_crawler import crawl_website, parse_page, public_url, contact_link_priority
+from scrapers.estate_agents import clean_url
 
 
 
@@ -34,13 +35,14 @@ async def firecrawl_scrape(url: str) -> dict:
     if not FIRECRAWL_API_KEY and not FIRECRAWL_LOCAL:
         raise RuntimeError("FIRECRAWL_API_KEY is not configured")
     headers = {"Content-Type": "application/json"}
-    if FIRECRAWL_API_KEY:
+    if FIRECRAWL_API_KEY and not FIRECRAWL_LOCAL:
         headers["Authorization"] = f"Bearer {FIRECRAWL_API_KEY}"
     payload = {"url": url, "formats": ["markdown", "html"], "onlyMainContent": False}
     async with httpx.AsyncClient(timeout=15,
                                  proxy=(SCRAPE_PROXY or None) if not FIRECRAWL_LOCAL else None) as client:
         route = "/v2/scrape" if FIRECRAWL_LOCAL else "/v1/scrape"
         async def scrape_page(target: str):
+            await public_url(target)
             response = await client.post(f"{FIRECRAWL_BASE_URL}{route}", headers=headers,
                                          json={**payload, "url": target})
             response.raise_for_status()
@@ -55,20 +57,32 @@ async def firecrawl_scrape(url: str) -> dict:
         }
         domain = (urlsplit(url).hostname or "").removeprefix("www.").lower()
         targets = []
-        for link in first_parsed["links"]:
-            parts = urlsplit(link)
-            if parts.scheme in {"http", "https"} and (parts.hostname or "").removeprefix("www.").lower() == domain:
-                if link not in targets and link != url:
-                    targets.append(link)
-            if len(targets) >= 4:
-                break
+        visited = {url}
+        errors = []
+        def discover(parsed):
+            for link in parsed.get("links", []):
+                parts = urlsplit(link)
+                if parts.scheme in {"http", "https"} and (parts.hostname or "").removeprefix("www.").lower() == domain:
+                    if link not in targets and link not in visited:
+                        targets.append(link)
+            targets.sort(key=contact_link_priority)
+        discover(first_parsed)
         pages = [(url, first, first_parsed)]
-        for target in targets:
+        # One failed subsidiary page must not discard all the earlier evidence.
+        # Stay within the existing four additional request budget.
+        while targets and len(visited) < 9:
+            target=targets.pop(0)
+            visited.add(target)
             await asyncio.sleep(random.uniform(SCRAPE_DELAY_MIN, SCRAPE_DELAY_MAX))
-            data = await scrape_page(target)
-            html = data.get("html", "") or ""
-            if html:
-                pages.append((target, data, parse_page(html, target)))
+            try:
+                data = await scrape_page(target)
+                html = data.get("html", "") or ""
+                if html:
+                    parsed_page=parse_page(html, target)
+                    pages.append((target, data, parsed_page))
+                    discover(parsed_page)
+            except Exception as exc:
+                errors.append({"url":target,"error":type(exc).__name__})
     parsed = first_parsed
     for _, _, page in pages[1:]:
         for key in ("emails", "phones", "socials", "people"):
@@ -80,7 +94,7 @@ async def firecrawl_scrape(url: str) -> dict:
             "pages": page_records,
             **{key: parsed.get(key, []) for key in ("emails", "phones", "socials", "people")},
             "markdown": first.get("markdown", ""), "html": first_html,
-            "metadata": first.get("metadata", {}), "errors": []}
+            "metadata": first.get("metadata", {}), "errors": errors}
 
 
 async def firecrawl_search(query: str, limit: int = 10) -> list[dict]:
@@ -119,10 +133,10 @@ async def duckduckgo_search(query: str, limit: int = 10) -> list[dict]:
             continue
         results.append({
             "title": anchor.get_text(" ", strip=True),
-            "url": anchor.get("href"),
+            "url": clean_url(anchor.get("href")),
             "snippet": snippet.get_text(" ", strip=True) if snippet else "",
         })
-    return results
+    return [r for r in results if r.get('url')]
 
 
 async def public_search(query: str, limit: int = 10) -> dict:
@@ -140,12 +154,21 @@ async def public_search(query: str, limit: int = 10) -> dict:
 async def crawl_with_fallback(url: str) -> dict:
     """Prefer Firecrawl when configured, otherwise use the local safe crawler."""
     errors = []
-    if FIRECRAWL_API_KEY or FIRECRAWL_LOCAL:
+    result=None
+    if FIRECRAWL_LOCAL:
         try:
-            return await firecrawl_scrape(url)
+            result = await firecrawl_scrape(url)
+            if result.get('pages') and any(p.get('business_emails') and p.get('business_phones') for p in result['pages']) and any(p.get('email') and p.get('work_phone') for p in result.get('people',[])):
+                return result
         except Exception as exc:
             errors.append({"provider": "firecrawl", "error": type(exc).__name__})
-    local = await crawl_website(url, max_pages=3, budget=15)
-    local["provider"] = "local"
+    local = await crawl_website(url, max_pages=10, budget=55)
+    if result:
+        for field in ('pages','people','emails','phones','socials','errors'):
+            for value in result.get(field,[]):
+                if value not in local.setdefault(field,[]): local[field].append(value)
+        if local.get('pages'): local['status']='partial' if local.get('errors') else 'completed'
+        local["provider"] = "firecrawl+local"
+    else: local["provider"] = "local"
     local["fallback_errors"] = errors
     return local

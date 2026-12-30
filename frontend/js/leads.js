@@ -89,11 +89,11 @@ function renderQualificationDetail(lead) {
   if (!lead) { panel.innerHTML = '<div class="qualification-detail-empty"><span class="detail-empty-icon"><i data-lucide="scan-search"></i></span><h3>Select a lead to review</h3><p>Choose a lead from the queue to see its business details, decision maker, and public evidence.</p></div>'; if (window.lucide) lucide.createIcons(); return; }
   const sources = (lead.source_urls || '').split(/[\n, ]+/).filter(url => /^https?:\/\//i.test(url));
   const source = sources[0];
-  const ready = !!(lead.decision_maker_name && lead.decision_maker_title && source);
+  const ready = lead.qualification_status === 'qualified' && lead.research_status === 'completed';
   const field = (label, value, icon = 'circle-help', isHtml = false) => `<div class="qualification-info"><span class="qualification-info-icon"><i data-lucide="${icon}"></i></span><div><small>${label}</small><strong>${value ? (isHtml ? value : esc(value)) : '<span class="qualification-unverified">Not verified yet</span>'}</strong></div></div>`;
-  const missing = [!lead.decision_maker_name && 'decision-maker name', !lead.decision_maker_email && 'decision-maker email', !lead.decision_maker_phone && 'direct phone', !source && 'public source'].filter(Boolean);
+  const missing = [!lead.email && 'business email', !lead.phone && 'business phone', !lead.decision_maker_title && 'decision-maker title', !lead.decision_maker_name && 'decision-maker name', !lead.decision_maker_email && 'decision-maker email', !lead.decision_maker_phone && 'direct phone', !source && 'public source'].filter(Boolean);
   const evidenceCards = sources.length ? sources.map((url, index) => `<a class="qualification-evidence-card" href="${esc(url)}" target="_blank" rel="noopener"><strong>${index === 0 ? 'Public source' : `Source ${index + 1}`}</strong><span>${esc(url)}</span></a>`).join('') : '<div class="qualification-evidence-card empty"><strong>No public sources yet</strong><span>Run research to find and attach citations.</span></div>';
-  panel.innerHTML = `<header class="qualification-detail-head"><div><h2>${esc(lead.business_name || 'Unnamed business')}</h2><p>${esc([lead.city, lead.website, lead.scrape_job_id ? `Batch: ${lead.scrape_job_id}` : ''].filter(Boolean).join(' · ') || 'Business details')}</p></div><div class="qualification-header-actions"><span class="review-status"><i data-lucide="triangle-alert"></i> ${missing.length ? 'Evidence incomplete' : 'Ready to review'}</span><button class="btn btn-primary" onclick="researchQueueLead(${lead.id}, this)"><i data-lucide="search-check"></i> Research</button><button class="btn btn-dark" ${ready ? '' : 'disabled title="Requires decision-maker name, job title, and public source"'} onclick="qualifyQueueLead(${lead.id})"><i data-lucide="check"></i> Qualify</button><button class="btn btn-danger-soft" onclick="rejectQueueLead(${lead.id})"><i data-lucide="x"></i> Reject</button></div></header>
+  panel.innerHTML = `<header class="qualification-detail-head"><div><h2>${esc(lead.business_name || 'Unnamed business')}</h2><p>${esc([lead.city, lead.website, lead.scrape_job_id ? `Batch: ${lead.scrape_job_id}` : ''].filter(Boolean).join(' · ') || 'Business details')}</p></div><div class="qualification-header-actions"><span class="review-status"><i data-lucide="triangle-alert"></i> ${missing.length ? 'Evidence incomplete' : 'Ready to review'}</span><button class="btn btn-primary" onclick="researchQueueLead(${lead.id}, this)"><i data-lucide="search-check"></i> Research</button><button class="btn btn-dark" ${ready ? '' : 'disabled title="Requires all six contact fields and verified company/niche/location evidence"'} onclick="qualifyQueueLead(${lead.id})"><i data-lucide="check"></i> Qualify</button><button class="btn btn-danger-soft" onclick="rejectQueueLead(${lead.id})"><i data-lucide="x"></i> Reject</button></div></header>
     <div class="qualification-detail-body">${missing.length ? `<div class="qualification-alert"><i data-lucide="triangle-alert"></i><div><strong>Missing or unverified contact evidence</strong><p>${esc(missing.join(', '))} ${missing.length === 1 ? 'has' : 'have'} no verified public citation. Confirm it from a source before qualifying this lead.</p></div></div>` : ''}
     <div class="qualification-contact-grid"><section class="qualification-contact-card"><header><h3>Business Contact</h3><span class="evidence-state ${lead.website || lead.email || lead.phone ? 'verified' : ''}">${lead.website || lead.email || lead.phone ? 'Available' : 'Unverified'}</span></header><div>${field('Website',lead.website,'globe-2')}${field('Business Email',lead.email,'mail')}${field('Business Phone',lead.phone,'phone')}</div></section><section class="qualification-contact-card"><header><h3>Decision Maker</h3><span class="evidence-state ${ready ? 'verified' : ''}">${ready ? 'Verified' : 'Unverified'}</span></header><div>${field('Name & Role',[lead.decision_maker_name,lead.decision_maker_title].filter(Boolean).join(' — '),'user-round')}${field('Decision-maker Email',lead.decision_maker_email,'mail')}${field('Decision-maker Phone',lead.decision_maker_phone,'phone')}${field('LinkedIn',lead.linkedin_profile ? `<a href="${esc(lead.linkedin_profile)}" target="_blank" rel="noopener">Open profile ↗</a>` : '', 'linkedin', true)}</div></section></div>
     <section class="qualification-section qualification-sources"><h3>Public Source Links</h3><div class="qualification-evidence-grid">${evidenceCards}${lead.hiring_status ? `<div class="qualification-evidence-card"><strong>Hiring signal</strong><span>${esc(lead.hiring_status)}</span></div>` : ''}</div></section>
@@ -127,7 +127,7 @@ function renderSmallPagination(id, pages, current, callback) {
 
 async function researchQueueLead(id, button) {
   button.disabled = true; button.textContent = 'Researching…';
-  try { await API.researchDecisionMaker(id); toast('Public-source research finished. Review the updated evidence.', 'success'); }
+  try { await API.researchDecisionMaker(id); toast('Free qualification finished. Check the updated status and source evidence.', 'success'); }
   catch (error) { toast(error.message || 'Research failed', 'error'); }
   finally { loadQualificationQueue(_qualificationPage); }
 }
@@ -150,7 +150,8 @@ async function loadLeadSpreadsheet(page = 1) {
   document.getElementById('spreadsheet-head').innerHTML = `<tr><th>ID</th>${_sheetColumns.map(([,label]) => `<th>${esc(label)}</th>`).join('')}</tr>`;
   body.innerHTML = '<tr><td colspan="14" class="empty-state">Loading…</td></tr>';
   try {
-    const data = await API.getLeads({page, page_size:100, job_id:document.getElementById('spreadsheet-job-filter')?.value || '', research_status:'any', sort_by:'created_at', sort_dir:'desc'});
+    const strict = document.getElementById('spreadsheet-quality-filter')?.value !== 'research';
+    const data = await API.getLeads({page, page_size:100, job_id:document.getElementById('spreadsheet-job-filter')?.value || '', research_status:strict?'completed':'any', qualification_status:strict?'qualified':'', sort_by:'created_at', sort_dir:'desc'});
     _spreadsheetRows = data.leads || [];
     body.innerHTML = _spreadsheetRows.length ? _spreadsheetRows.map(lead => `<tr><td class="sheet-id">${lead.id}</td>${_sheetColumns.map(([key,label]) => `<td><input class="sheet-cell" aria-label="${esc(label)} for ${esc(lead.business_name)}" data-lead-id="${lead.id}" data-field="${key}" value="${esc(lead[key] || '')}" ${key === 'hiring_status' ? 'list="hiring-status-options"' : ''} /></td>`).join('')}</tr>`).join('') : '<tr><td colspan="14" class="empty-state">No leads found.</td></tr>';
     if (!document.getElementById('hiring-status-options')) document.body.insertAdjacentHTML('beforeend','<datalist id="hiring-status-options"><option>Hiring</option><option>Not Hiring</option><option>Unknown</option></datalist>');
@@ -209,6 +210,7 @@ async function importLeadsCsv(input) {
     if (result.row_errors?.length) console.warn('CSV rows needing review:', result.row_errors);
     input.value = '';
     loadLeads(1);
+    toast('Imported rows are available in Qualification. Choose the niche and run free checks.','info');
   } catch (error) {
     toast(error.message || 'CSV import failed', 'error');
   }
@@ -278,6 +280,7 @@ async function loadLeads(page = 1) {
     source:    document.getElementById('filter-source')?.value   || '',
     job_id:    document.getElementById('filter-job')?.value      || '',
     qualification_status: document.getElementById('filter-qualification')?.value || '',
+    research_status:'any',
     sort_by,
     sort_dir,
   };
@@ -566,3 +569,58 @@ document.getElementById('lead-search')?.addEventListener('keydown', e => {
 ['filter-job', 'filter-sort'].forEach(id => {
   document.getElementById(id)?.addEventListener('change', () => loadLeads(1));
 });
+
+let _existingQualificationRun=null;
+let _existingQualificationTimer=null;
+function existingScope() {
+  return {category:document.getElementById('existing-qualification-niche')?.value.trim() || '',
+          city:document.getElementById('existing-qualification-city')?.value.trim() || ''};
+}
+function showExistingQualification(result) {
+  const status=document.getElementById('qualification-job-status');
+  const label='Free qualification: '+result.processed+'/'+result.total+' checked • '+result.qualified+' qualified • '+result.review+' need review'+(result.failed?' • '+result.failed+' errors':'');
+  if(status){status.hidden=false;status.textContent=label;}
+  if(result.status!=='running'){
+    clearInterval(_existingQualificationTimer); _existingQualificationTimer=null; _existingQualificationRun=null;
+    toast(label,result.status==='failed'?'warning':'success');
+    loadQualificationQueue(1); loadLeads(1);
+  }
+}
+async function launchExistingQualification(payload) {
+  if(_existingQualificationRun){toast('A free qualification run is already active.','warning');return;}
+  try {
+    const result=await API.qualifyExisting(payload);
+    _existingQualificationRun=result.run_id;
+    showView('leads'); switchLeadsTab('qualification',document.querySelector('[aria-controls="leads-qualification-panel"]'));
+    showExistingQualification(result);
+    clearInterval(_existingQualificationTimer);
+    _existingQualificationTimer=setInterval(async()=>{
+      if(!_existingQualificationRun)return;
+      try{showExistingQualification(await API.existingQualificationStatus(_existingQualificationRun));}
+      catch(e){clearInterval(_existingQualificationTimer);_existingQualificationRun=null;toast('Could not refresh the run: '+e.message,'warning');}
+    },4000);
+    toast('Free requalification started. You may continue using the app.','success');
+  }catch(e){toast(e.message,'error');}
+}
+function bulkQualifyExisting() {
+  const ids=[...document.querySelectorAll('.lead-cb:checked')].map(x=>Number(x.value));
+  if(!ids.length)return;
+  const scope=existingScope();
+  if(!scope.category){
+    const cat=prompt('Niche for the selected leads (leave blank to use their saved batch/category):','');
+    if(cat===null)return;
+    scope.category=cat.trim();
+  }
+  if(!scope.city){
+    const city=prompt('Target region/city (leave blank to use saved location or UK):','');
+    if(city===null)return;
+    scope.city=city.trim();
+  }
+  launchExistingQualification({lead_ids:ids,limit:Math.min(100,ids.length),...scope});
+}
+function qualifyExistingQueue(){
+  const scope=existingScope();
+  const selected=document.getElementById('qualification-job-filter')?.value;
+  if(!selected && !scope.category && !confirm('For imported leads without a niche, enter one before starting. Continue using saved niche information only?'))return;
+  launchExistingQualification({limit:100,job_id:selected?Number(selected):null,...scope});
+}

@@ -216,58 +216,11 @@ def _save_linkedin_lead(db, data: dict, keyword: str, city: str = "Remote", coun
 
 
 def _run_linkedin_fallback(db, keyword: str, job_obj, max_results: int, city: str = "Remote", country: str = "Global") -> int:
-    """Fallback simulation to populate leads with realistic data if blocked by Google/LinkedIn."""
-    print(f"[LinkedIn] Blocked or no leads found. Launching premium simulated fallback for '{keyword}'...")
-    import random
-
-    prefixes = ["Apex", "Vertex", "Quantum", "Nexa", "Vortex", "Horizon", "Clarity", "Matrix", "Krypton", "Strata", "Blue", "Gold", "Core", "Flux", "Nova"]
-    suffixes = ["Advisors", "Holdings", "Group", "Consulting", "Solutions", "Enterprises", "Ventures", "Partners", "Systems", "Technologies"]
-    cities = ["Montreal", "Toronto", "Dubai", "New York", "London", "Sydney", "Paris", "Singapore"]
-    countries = ["Canada", "United States", "United Kingdom", "United Arab Emirates", "Australia"]
-    domains = [".com", ".net", ".io", ".co", ".ca", ".ae"]
-
-    cat_key = "web design"
-    kw_lower = keyword.lower()
-    if "seo" in kw_lower:
-        cat_key = "seo"
-    elif "marketing" in kw_lower or "ads" in kw_lower:
-        cat_key = "digital marketing"
-
-    templates = FALLBACK_TEMPLATES.get(cat_key, FALLBACK_TEMPLATES["web design"])
-    total_added = 0
-
-    for idx in range(max_results):
-        p = random.choice(prefixes)
-        s = random.choice(suffixes)
-        c = city if city and city != "Remote" else random.choice(cities)
-        country_val = country if country and country != "Global" else random.choice(countries)
-        d = random.choice(domains)
-        
-        base_t = templates[idx % len(templates)]
-        name = f"{p} {s}"
-        domain = f"{p.lower()}{s.lower()}{d}"
-        
-        company_data = {
-            "name": name,
-            "industry": base_t["industry"],
-            "description": f"At {name}, we execute top-tier {base_t['industry'].lower()} projects globally. Our target is to drive high-performance digital growth using modern tools.",
-            "website": f"https://{domain}",
-            "employees": f"{random.choice([10, 25, 50, 100])}-{random.choice([250, 500])} employees",
-            "location": f"{c}, {country_val}",
-            "linkedin_url": f"https://www.linkedin.com/company/{p.lower()}-{s.lower()}",
-            "email": f"contact@{domain}"
-        }
-        
-        if _save_linkedin_lead(db, company_data, keyword, city=c, country=country_val, job_id=job_obj.id if job_obj else None):
-            total_added += 1
-
-        if job_obj:
-            job_obj.leads_scraped = idx + 1
-            job_obj.leads_found = total_added
-            job_obj.progress = min(((idx + 1) / max_results) * 100, 100)
-            db.commit()
-
-    return total_added
+    """Do not invent leads when public discovery is unavailable."""
+    if job_obj:
+        job_obj.error_message="Public discovery returned no reliable results; simulated fallback disabled."
+        db.commit()
+    return 0
 
 
 def scrape_linkedin(keyword: str, job_id: int, max_results: int = 20, city: str = "Remote", country: str = "Global", budget_range: str = "any"):
@@ -322,8 +275,8 @@ def scrape_linkedin(keyword: str, job_id: int, max_results: int = 20, city: str 
             page += 1
             time.sleep(random.uniform(3, 6))
 
-        if blocked or total_new == 0:
-            total_new = _run_linkedin_fallback(db, keyword, job, max_results, city=city, country=country)
+        if (blocked or total_new == 0) and job:
+            job.error_message = "Public discovery returned no reliable new records; no synthetic leads were created."
 
         if job:
             job.status = "completed"

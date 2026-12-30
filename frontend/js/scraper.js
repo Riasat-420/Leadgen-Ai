@@ -116,7 +116,9 @@ async function startScrape() {
     const mode = document.getElementById('maps-mode')?.value || 'qualified';
     if (maxResults < 1 || maxResults > 200) throw new Error('Choose 1 to 200 results');
     if (provider === 'apify' && maxResults > 100) throw new Error('Apify supports up to 100 results per run');
-    const res = await API.startScrape({ category, keywords, city, country, max_results: maxResults, provider, mode });
+    const allow_paid = provider === 'apify' && confirm('Apify may charge credits for this run. Approve this paid-provider run?');
+    if (provider === 'apify' && !allow_paid) return;
+    const res = await API.startScrape({ category, keywords, city, country, max_results: maxResults, provider, mode, allow_paid });
     _activeJobId = res.job_id;
     const qStr = keywords ? `${category} ${keywords} in ${city}` : `${category} in ${city}`;
     toast(`${res.mode === 'qualified' ? 'Qualified batch' : 'Research batch'} started for "${qStr}"`, 'success');
@@ -258,7 +260,7 @@ async function loadJobs() {
 }
 
 async function researchBatchDeeply(jobId) {
-  if (!confirm(`Re-run public research for every lead in batch #${jobId}? If an OpenAI key is configured, this uses your OpenAI API billing.`)) return;
+  if (!confirm(`Re-run public research for every lead in batch #${jobId}? This uses free public sources only.`)) return;
   try {
     await API.researchBatch(jobId);
     toast(`Deep research started for batch #${jobId}`, 'success');
@@ -302,4 +304,19 @@ async function resumeJobView(jobId) {
 
 function stopPolling() {
   if (_pollInterval) { clearInterval(_pollInterval); _pollInterval = null; }
+}
+
+async function uploadTrackerExclusions(input) {
+  const file=input.files?.[0]; if (!file) return;
+  const status=document.getElementById('tracker-exclusions-status');
+  input.disabled=true; status.textContent='Reading tracker...';
+  try {
+    const body=new FormData(); body.append('file',file);
+    const response=await fetch(API.BASE+'/api/research/tracker-exclusions',{method:'POST',body});
+    const result=await response.json();
+    if (!response.ok) throw new Error(result.detail || 'Tracker import failed');
+    status.textContent=result.records_read+' tracker rows indexed for duplicate prevention.';
+    toast('Tracker duplicate exclusions updated', 'success');
+  } catch(e) { status.textContent=e.message; toast(e.message,'error'); }
+  finally { input.disabled=false; input.value=''; }
 }

@@ -48,6 +48,8 @@ const API = {
   },
   async getLead(id)         { return this.get(`/api/leads/${id}`); },
   async updateLead(id, d)   { return this.patch(`/api/leads/${id}`, d); },
+  async qualifyExisting(data) { return this.post('/api/research/qualify-existing', data); },
+  async existingQualificationStatus(id) { return this.get('/api/research/qualify-existing/'+encodeURIComponent(id)); },
   async qualifyLead(id, d)  { return this.patch(`/api/leads/${id}/qualification`, d); },
   async updateLeadSheetRow(id, d) { return this.patch(`/api/leads/${id}/sheet-row`, d); },
   async researchDecisionMaker(id) { return this.post(`/api/leads/${id}/research-decision-maker`, {}); },
@@ -72,7 +74,7 @@ const API = {
   async resumeJob(id)            { return this.post(`/api/scrape/${id}/resume`, {}); },
   async cancelJob(id)            { return this.post(`/api/scrape/${id}/cancel`, {}); },
   async deleteJob(id)            { return this.del(`/api/scrape/${id}`); },
-  jobExportUrl(id)               { return `${this.BASE}/api/scrape/${id}/export`; },
+  jobExportUrl(id)               { return `${this.BASE}/api/scrape/${id}/export?file_format=xlsx`; },
   async getTargets()             { return this.get('/api/scrape/targets'); },
   async researchBatch(id)        { return this.post(`/api/research/jobs/${id}/backfill?force=true`, {}); },
 

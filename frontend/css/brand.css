@@ -342,3 +342,18 @@ body { background: var(--bg); color: var(--text); letter-spacing: -.01em; font-f
   #view-settings > div { max-width:none !important; }
   #view-settings .card:has(#sett-gemini-key),#view-settings .card:has(#sett-openai-key) { padding:17px !important; }
 }
+
+/* Original uploaded image, framed tightly without changing its artwork. */
+.sidebar-logo .leadgen-logo-frame,.verify-logo-frame {
+  position:relative; display:block; overflow:hidden; aspect-ratio:3.72;
+  background:#f8f4e9; border-radius:8px; width:100%; max-width:245px;
+  flex:none;
+}
+.leadgen-logo-frame img {
+  position:absolute; left:50%; top:50%; width:147%; max-width:none;
+  height:auto; display:block; transform:translate(-50%,-50%);
+}
+.sidebar .sidebar-logo { padding:16px 15px 19px; min-height:0; justify-content:center; }
+.verify-logo-frame { width:230px; }
+.qualification-job-status { margin:12px 0; padding:12px 16px; border:1px solid var(--border); border-radius:9px; background:var(--surface); font-weight:600; }
+.qualification-target-fields label { min-width:200px; font-size:12px; color:var(--text-3); display:grid; gap:5px; }
