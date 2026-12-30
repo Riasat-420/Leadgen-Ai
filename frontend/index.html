@@ -3,14 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LeadGen AI — Smart Outreach Automation</title>
-  <meta name="description" content="AI-powered lead generation and outreach automation system for Dubai real estate and Montreal restaurants." />
+  <title>Leadgen — Business Research</title>
+  <meta name="description" content="Research businesses, verify decision makers, and review qualified leads." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Mulish:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <!-- Lucide Icons — clean 2D line icons -->
   <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
   <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/brand.css?v=20261228-11" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -18,17 +19,10 @@
 <!-- ── Sidebar ─────────────────────────────────────────── -->
 <aside class="sidebar" id="sidebar">
   <div class="sidebar-logo">
-    <div class="logo-icon">
-      <i data-lucide="zap"></i>
-    </div>
-    <div>
-      <div class="logo-title">LeadGen AI</div>
-      <div class="logo-sub">Outreach Automation</div>
-    </div>
+    <a href="#dashboard" class="leadgen-logo-frame" aria-label="Leadgen AI by Dev Riasat"><img src="/leadgen-logo.png" alt="Leadgen AI by Dev Riasat"></a>
   </div>
 
   <nav class="sidebar-nav">
-    <a href="/verify.html" class="api-docs-link"><span>Import &amp; Verify</span></a>
     <a href="#" class="nav-item active" data-view="dashboard" id="nav-dashboard">
       <span class="nav-icon"><i data-lucide="layout-dashboard"></i></span>
       <span>Dashboard</span>
@@ -189,6 +183,17 @@
   <!-- ── LEADS VIEW ─────────────────────────────────── -->
   <section class="view" id="view-leads">
 
+    <div class="leads-workspace-bar">
+      <div class="leads-workspace-copy"><span class="workspace-eyebrow">LEAD WORKSPACE</span><span>Browse, qualify, and update your leads</span></div>
+      <div class="leads-tabs" role="tablist" aria-label="Lead views">
+        <button class="leads-tab active" type="button" role="tab" aria-selected="true" aria-controls="leads-all-panel" onclick="switchLeadsTab('all', this)"><i data-lucide="users-round"></i><span>All leads</span><span class="tab-count" id="all-tab-count">0</span></button>
+        <button class="leads-tab" type="button" role="tab" aria-selected="false" aria-controls="leads-qualification-panel" onclick="switchLeadsTab('qualification', this)"><i data-lucide="badge-check"></i><span>Qualification</span><span class="tab-count" id="qualification-tab-count">0</span></button>
+        <button class="leads-tab" id="leads-spreadsheet-tab" type="button" role="tab" aria-selected="false" aria-controls="leads-spreadsheet-panel" onclick="switchLeadsTab('spreadsheet', this)"><i data-lucide="table-2"></i><span>Spreadsheet</span></button>
+      </div>
+    </div>
+
+    <div id="leads-all-panel" class="leads-tab-panel">
+
     <!-- Filters Bar -->
     <div class="filters-bar">
       <div class="search-wrap">
@@ -251,9 +256,11 @@
       <div class="card-header">
         <h2 class="card-title">All Leads <span class="count-badge" id="leads-count">0</span></h2>
         <div style="display:flex;align-items:center;gap:8px">
-          <input id="leads-csv-file" type="file" accept=".csv,text/csv" hidden onchange="importLeadsCsv(this)" />
-          <button class="btn btn-sm" onclick="document.getElementById('leads-csv-file').click()">Import lead CSV</button>
+          <button class="btn btn-sm leads-spreadsheet-shortcut" onclick="openJobSpreadsheet()">View all in spreadsheet</button>
+          <input id="leads-csv-file" type="file" accept=".csv,.xlsx,text/csv" hidden onchange="importLeadsCsv(this)" />
+          <button class="btn btn-sm" onclick="document.getElementById('leads-csv-file').click()">Import lead CSV / Excel</button>
         <div class="bulk-actions" id="bulk-actions" style="display:none; gap: 8px;">
+          <button class="btn btn-primary btn-sm" onclick="bulkQualifyExisting()"><i data-lucide="badge-check"></i> Qualify Selected (Free)</button>
           <button class="btn btn-sm" onclick="bulkAnalyze()">
             <i data-lucide="cpu"></i> Analyze Selected
           </button>
@@ -293,6 +300,40 @@
       </div>
       <div class="pagination" id="leads-pagination"></div>
     </div>
+    </div>
+
+    <section id="leads-qualification-panel" class="leads-tab-panel" hidden>
+      <div class="qualification-heading"><div><span class="workspace-eyebrow">REVIEW WORKSPACE</span><h2>Qualification queue</h2><p>Check the public evidence and contact details before qualifying each lead.</p></div><div class="qualification-toolbar"><select class="filter-select" id="qualification-job-filter" onchange="loadQualificationQueue(1)"><option value="">All batches</option></select><button class="btn btn-sm" onclick="loadQualificationQueue(1)"><i data-lucide="refresh-cw"></i> Refresh</button>
+        <button class="btn btn-primary btn-sm" onclick="qualifyExistingQueue()"><i data-lucide="sparkles"></i> Qualify next 100 (Free)</button></div></div>
+      <div class="qualification-job-status" id="qualification-job-status" role="status" aria-live="polite" hidden></div>
+      <div class="qualification-target-fields" style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0 16px">
+        <label>Niche for imported or existing leads <input class="form-input" id="existing-qualification-niche" list="niche-profile-list" placeholder="e.g. Estate agents"></label>
+        <label>Target region/city <input class="form-input" id="existing-qualification-city" placeholder="e.g. UK or Manchester"></label>
+        <small style="align-self:center;color:var(--text-3)">Leave blank to use the original lead or batch scope. Free public-source research only.</small>
+      </div>
+      <div class="qualification-layout"><div class="qualification-queue"><div class="qualification-queue-head"><strong>Needs review</strong><span id="qualification-queue-count">0 leads</span></div><div id="qualification-tbody" class="qualification-queue-list"><div class="empty-state">Loading qualification queue…</div></div><div class="pagination" id="qualification-pagination"></div></div><article class="qualification-detail" id="qualification-detail"><div class="qualification-detail-empty"><span class="detail-empty-icon"><i data-lucide="scan-search"></i></span><h3>Select a lead to review</h3><p>Choose a lead from the queue to see its business details, decision maker, and public evidence.</p></div></article></div>
+    </section>
+
+    <section id="leads-spreadsheet-panel" class="leads-tab-panel" hidden>
+      <div class="card table-card">
+        <div class="card-header">
+          <div><h2 class="card-title">Lead spreadsheet</h2><p class="tab-help">Edit a cell and press Enter or leave the cell to save. Select cells and copy with Ctrl+C.</p></div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <select class="filter-select" id="spreadsheet-job-filter" onchange="loadLeadSpreadsheet(1)"><option value="">All batches</option></select>
+            <select class="filter-select" id="spreadsheet-quality-filter" onchange="loadLeadSpreadsheet(1)"><option value="qualified">Verified qualified only</option><option value="research">All research candidates (unverified)</option></select>
+            <button class="table-pan-btn" type="button" title="Scroll table left" aria-label="Scroll spreadsheet left" onclick="panLeadTable('spreadsheet-table-wrap',-1)"><i data-lucide="chevron-left"></i></button>
+            <button class="table-pan-btn" type="button" title="Scroll table right" aria-label="Scroll spreadsheet right" onclick="panLeadTable('spreadsheet-table-wrap',1)"><i data-lucide="chevron-right"></i></button>
+            <button class="btn btn-sm" onclick="copyLeadSpreadsheet()">Copy page</button>
+            <button class="btn btn-sm" onclick="downloadLeadSpreadsheetCsv()">Download CSV</button>
+          </div>
+        </div>
+        <div class="table-wrap lead-horizontal-scroll spreadsheet-wrap" id="spreadsheet-table-wrap" tabindex="0" aria-label="Editable lead spreadsheet. Scroll horizontally to see all columns."><table class="leads-table spreadsheet-table" id="lead-spreadsheet">
+          <thead id="spreadsheet-head"></thead><tbody id="spreadsheet-body"><tr><td class="empty-state">Loading spreadsheet…</td></tr></tbody>
+        </table></div>
+        <div class="table-scroll-controls"><span><i data-lucide="move-horizontal"></i> Scroll sideways to reach all 13 fields</span><div><button type="button" onclick="panLeadTable('spreadsheet-table-wrap',-1)">← Scroll left</button><button type="button" onclick="panLeadTable('spreadsheet-table-wrap',1)">Scroll right →</button></div></div>
+        <div class="pagination" id="spreadsheet-pagination"></div>
+      </div>
+    </section>
   </section>
 
   <!-- ── SCRAPER VIEW ───────────────────────────────── -->
@@ -310,9 +351,9 @@
             <button class="scraper-tab active" id="gm-tab" onclick="showScrapeTab('google_maps')">
               <i data-lucide="map-pin"></i> Google Maps
             </button>
-            <button class="scraper-tab" id="platform-tab" onclick="showScrapeTab('platform')">
-              <i data-lucide="briefcase"></i> Platforms
-            </button>
+            <a class="scraper-tab import-verify-tab" href="/verify.html">
+              <i data-lucide="file-check-2"></i> Import &amp; Verify
+            </a>
           </div>
         </div>
         <div class="scraper-form" style="padding:20px;">
@@ -320,7 +361,9 @@
           <div id="gm-form">
             <div class="form-group">
               <label class="form-label" for="scrape-category">Business Category</label>
-              <input type="text" id="scrape-category" class="form-input" placeholder="e.g. real estate agency, cafe, restaurant" />
+              <input type="text" id="scrape-category" list="niche-profile-list" class="form-input" placeholder="Choose or type any niche" />
+              <datalist id="niche-profile-list"></datalist>
+              <small id="niche-profile-status"></small>
             </div>
             <div class="form-group">
               <label class="form-label" for="scrape-keywords">Search Keywords (Optional)</label>
@@ -335,78 +378,42 @@
               <input type="text" id="scrape-country" class="form-input" placeholder="e.g. UAE, Canada" />
             </div>
             <div class="form-group">
-              <label class="form-label" for="scrape-max">Max Results</label>
-              <input type="number" id="scrape-max" class="form-input" value="30" min="1" max="100" />
+              <label class="form-label" for="scrape-max">Target qualified leads / raw research limit</label>
+              <input type="number" id="scrape-max" class="form-input" value="150" min="1" max="200" />
             </div>
             <div class="form-group">
-              <label class="form-label" for="maps-provider">Google Maps provider</label>
+              <label class="form-label" for="maps-provider">Discovery source</label>
               <select id="maps-provider" class="form-input">
+                <option value="auto" selected>Auto (local first, no Apify credits)</option>
                 <option value="apify">Apify (uses account credits)</option>
-                <option value="local">Local Playwright</option>
+                <option value="local">Local Playwright + built-in website crawler</option>
+                <option value="contact_first">Contact-first public directory (free; enabled sources)</option>
+                <option value="nhs_ods">NHS directory — fast UK dental / GP research</option>
               </select>
+              <small>NHS directory supports up to 200 records. Enter UK as the city for national coverage. Decision-maker enrichment is separate.</small>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="maps-mode">Batch mode</label>
+              <select id="maps-mode" class="form-input">
+                <option value="qualified" selected>Complete qualified leads (default)</option>
+                <option value="research">Research-only batch</option>
+              </select>
+              <div style="font-size:11px;color:var(--text-3);margin-top:6px;line-height:1.4">
+                Qualified mode verifies company identity, niche, location and named work contacts. Real estate and trades require separate business and decision-maker numbers; ecommerce allows one explicitly attributed work number. Missing or duplicate contacts stay in review. No paid AI calls in free mode.
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="tracker-exclusions">Master tracker duplicate exclusions (optional)</label>
+              <input id="tracker-exclusions" type="file" accept=".xlsx,.csv" class="form-input" onchange="uploadTrackerExclusions(this)" />
+              <small>Upload your current tracker Excel/CSV export. Only hashed company, domain, email and phone identities are stored locally for duplicates. No sheet is changed.</small>
+              <div id="tracker-exclusions-status" aria-live="polite"></div><small id="niche-tracker-snapshot"></small>
+              <div id="v5-niche-metrics" style="font-size:12px;white-space:pre-line;margin-top:8px" aria-live="polite"></div>
             </div>
             <button class="btn btn-primary btn-full" id="scrape-btn" onclick="startScrape()">
               <i data-lucide="play"></i> Start Scraping
             </button>
           </div>
 
-          <!-- Platform form (Upwork / Freelancer / LinkedIn / Fiverr Checkboxes) -->
-          <div id="platform-form" style="display:none">
-            <div class="form-group">
-              <label class="form-label" style="margin-bottom:8px;display:block;">Select Platforms (Check one or more)</label>
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-                <label style="display:flex;align-items:center;gap:8px;background:rgba(0,0,0,0.15);border:1px solid var(--border);padding:8px 12px;border-radius:6px;cursor:pointer;font-size:12.5px;font-weight:500;margin:0;">
-                  <input type="checkbox" class="scrape-platform-cb" value="upwork" checked style="margin:0;width:14px;height:14px;accent-color:var(--primary);" />
-                  <span>Upwork Jobs</span>
-                </label>
-                <label style="display:flex;align-items:center;gap:8px;background:rgba(0,0,0,0.15);border:1px solid var(--border);padding:8px 12px;border-radius:6px;cursor:pointer;font-size:12.5px;font-weight:500;margin:0;">
-                  <input type="checkbox" class="scrape-platform-cb" value="freelancer" checked style="margin:0;width:14px;height:14px;accent-color:var(--primary);" />
-                  <span>Freelancer Projects</span>
-                </label>
-                <label style="display:flex;align-items:center;gap:8px;background:rgba(0,0,0,0.15);border:1px solid var(--border);padding:8px 12px;border-radius:6px;cursor:pointer;font-size:12.5px;font-weight:500;margin:0;">
-                  <input type="checkbox" class="scrape-platform-cb" value="linkedin" style="margin:0;width:14px;height:14px;accent-color:var(--primary);" />
-                  <span>LinkedIn Pages</span>
-                </label>
-                <label style="display:flex;align-items:center;gap:8px;background:rgba(0,0,0,0.15);border:1px solid var(--border);padding:8px 12px;border-radius:6px;cursor:pointer;font-size:12.5px;font-weight:500;margin:0;">
-                  <input type="checkbox" class="scrape-platform-cb" value="fiverr" style="margin:0;width:14px;height:14px;accent-color:var(--primary);" />
-                  <span>Fiverr Sellers</span>
-                </label>
-              </div>
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
-              <div class="form-group" style="margin:0;">
-                <label class="form-label" for="platform-city">Target City</label>
-                <input type="text" id="platform-city" class="form-input" placeholder="e.g. Montreal, Dubai, Remote" value="Remote" />
-              </div>
-              <div class="form-group" style="margin:0;">
-                <label class="form-label" for="platform-country">Target Country</label>
-                <input type="text" id="platform-country" class="form-input" placeholder="e.g. Canada, UAE, Global" value="Global" />
-              </div>
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="platform-keyword">Search Keyword</label>
-              <input type="text" id="platform-keyword" class="form-input" placeholder="e.g. web design, SEO, WordPress" />
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
-              <div class="form-group" style="margin:0;">
-                <label class="form-label" for="platform-budget">Budget Target</label>
-                <select id="platform-budget" class="form-input filter-select" style="width:100%;">
-                  <option value="any">Any Budget</option>
-                  <option value="low">Low ($50 - $250)</option>
-                  <option value="medium">Medium ($250 - $1000)</option>
-                  <option value="high">High ($1000 - $3000)</option>
-                  <option value="enterprise">Enterprise ($3000+)</option>
-                </select>
-              </div>
-              <div class="form-group" style="margin:0;">
-                <label class="form-label" for="platform-max">Max Results (Per Platform)</label>
-                <input type="number" id="platform-max" class="form-input" value="30" min="5" max="100" style="margin:0;" />
-              </div>
-            </div>
-            <button class="btn btn-primary btn-full" id="platform-scrape-btn" onclick="startPlatformScrape()">
-              <i data-lucide="play"></i> Start Scraping Platforms
-            </button>
-          </div>
         </div>
       </div>
 
@@ -470,6 +477,7 @@
         <button class="btn btn-sm" onclick="loadJobs()">
           <i data-lucide="refresh-cw"></i> Refresh
         </button>
+        <button class="btn btn-sm leads-spreadsheet-shortcut" onclick="openJobSpreadsheet()">View all leads in spreadsheet</button>
       </div>
       <div class="table-wrap">
         <table class="leads-table" id="jobs-table">
@@ -955,6 +963,31 @@
         </div>
       </div>
 
+      <div class="card" style="padding:24px;">
+        <div style="border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:20px;">
+          <h2 style="font-size:16px;font-weight:600;color:var(--text);margin:0;display:flex;align-items:center;gap:8px;">
+            <i data-lucide="scan-search" style="width:18px;height:18px;color:var(--primary);"></i> OpenAI Deep Research
+          </h2>
+          <p style="font-size:12px;color:var(--text-3);margin-top:4px;">Use public web search to verify UK business models, decision makers, contact details, hiring signals, and caller pitch notes. Only cited findings can support qualification. Research calls use your OpenAI API billing.</p>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr;gap:16px;margin-bottom:20px;">
+          <div class="form-group" style="margin:0;">
+            <label class="form-label" for="sett-openai-key">OpenAI API Key</label>
+            <div style="display:flex;gap:12px;flex-wrap:wrap;">
+              <input type="password" id="sett-openai-key" class="form-input" autocomplete="off" placeholder="Enter your OpenAI API key (sk-...)" style="flex:1;min-width:220px;" />
+              <button class="btn btn-secondary" onclick="testOpenAI()" id="test-openai-btn" type="button" style="padding:10px 16px;white-space:nowrap;display:flex;align-items:center;gap:4px;">
+                <i data-lucide="shield-check" style="width:14px;height:14px;"></i> Test Key
+              </button>
+            </div>
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label class="form-label" for="sett-openai-model">Research Model</label>
+            <input type="text" id="sett-openai-model" class="form-input" placeholder="o4-mini-deep-research" />
+            <small style="display:block;margin-top:5px;color:var(--text-3);">Default: o4-mini-deep-research. The lead research pass runs when you start or re-run enrichment.</small>
+          </div>
+        </div>
+      </div>
+
       <!-- Action Panel -->
       <div style="display:flex;justify-content:end;gap:12px;">
         <button class="btn btn-secondary" onclick="testConnection()" id="test-conn-btn" style="padding:10px 20px;">
@@ -1043,12 +1076,12 @@
 <!-- ── Toast ─────────────────────────────────────────────── -->
 <div class="toast-container" id="toast-container"></div>
 
-<script src="js/api.js?v=20261217-2"></script>
+<script src="js/api.js?v=20261228-1"></script>
 <script src="js/app.js?v=20261218-1"></script>
-<script src="js/leads.js?v=20261217-2"></script>
-<script src="js/scraper.js?v=20261218-1"></script>
+<script src="js/leads.js?v=20261228-4"></script>
+<script src="js/scraper.js?v=20261228-3"></script>
 <script src="js/outreach.js?v=20261217-2"></script>
-<script src="js/settings.js?v=20261217-2"></script>
+<script src="js/settings.js?v=20261228-1"></script>
 <script src="js/inbox.js?v=20261217-2"></script>
 <!-- Initialize Lucide icons after all content is loaded -->
 <script>lucide.createIcons();</script>

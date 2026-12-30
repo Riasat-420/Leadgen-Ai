@@ -21,7 +21,7 @@ GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 GEMINI_FALLBACK_MODELS: list[str] = [
     value.strip() for value in os.getenv(
         "GEMINI_FALLBACK_MODELS",
-        "gemini-3.8-flash,gemini-3.0-flash,gemini-2.5-flash,gemini-1.5-flash",
+        "gemini-3.5-flash-lite",
     ).split(",") if value.strip()
 ]
 ENABLE_OUTREACH: bool = os.getenv("ENABLE_OUTREACH", "false").lower() in {"1", "true", "yes"}
@@ -29,6 +29,9 @@ FIRECRAWL_API_KEY: str = os.getenv("FIRECRAWL_API_KEY", "").strip()
 FIRECRAWL_BASE_URL: str = os.getenv("FIRECRAWL_BASE_URL", "https://api.firecrawl.dev").rstrip("/")
 FIRECRAWL_LOCAL: bool = os.getenv("FIRECRAWL_LOCAL", "false").lower() in {"1", "true", "yes"}
 LEADGEN_BYPASS_PROXY: bool = os.getenv("LEADGEN_BYPASS_PROXY", "true").lower() in {"1", "true", "yes"}
+RESEARCH_GATE_ENABLED: bool = os.getenv("RESEARCH_GATE_ENABLED", "true").lower() in {"1", "true", "yes"}
+RESEARCH_GATE_REQUIRE_GEMINI: bool = os.getenv("RESEARCH_GATE_REQUIRE_GEMINI", "false").lower() in {"1", "true", "yes"}
+RESEARCH_GATE_REQUIRE_WEBSITE: bool = os.getenv("RESEARCH_GATE_REQUIRE_WEBSITE", "false").lower() in {"1", "true", "yes"}
 
 # ── Gmail ──────────────────────────────────────────────────
 GMAIL_USER: str = os.getenv("GMAIL_USER", "")
@@ -55,6 +58,7 @@ FOLLOWUP_DAY_2: int = int(os.getenv("FOLLOWUP_DAY_2", "7"))
 # ── Scraping ───────────────────────────────────────────────
 SCRAPE_DELAY_MIN: float = 2.0
 SCRAPE_DELAY_MAX: float = 5.0
+SCRAPE_PROXY: str = os.getenv("SCRAPE_PROXY", "").strip()
 DEFAULT_MAX_RESULTS: int = 30
 
 # ── Server ─────────────────────────────────────────────────

@@ -33,6 +33,16 @@ async function loadSettings() {
     }
     const geminiModel = document.getElementById('sett-gemini-model');
     if (geminiModel) geminiModel.value = settings.gemini_model || 'gemini-3.8-flash';
+
+    const openaiInput = document.getElementById('sett-openai-key');
+    if (openaiInput) {
+      openaiInput.value = '';
+      openaiInput.placeholder = settings.openai_api_key_configured
+        ? 'Saved key is configured; enter a new key only to replace it'
+        : 'Enter your OpenAI API key (sk-...)';
+    }
+    const openaiModel = document.getElementById('sett-openai-model');
+    if (openaiModel) openaiModel.value = settings.openai_model || 'o4-mini-deep-research';
     
   } catch (e) {
     toast('Error loading credentials: ' + e.message, 'error');
@@ -93,7 +103,9 @@ async function saveSettings() {
     imap_host: document.getElementById('sett-imap-host').value.trim(),
     imap_port: document.getElementById('sett-imap-port').value.trim(),
     gemini_api_key: document.getElementById('sett-gemini-key') ? document.getElementById('sett-gemini-key').value.trim() : '',
-    gemini_model: document.getElementById('sett-gemini-model') ? document.getElementById('sett-gemini-model').value.trim() : ''
+    gemini_model: document.getElementById('sett-gemini-model') ? document.getElementById('sett-gemini-model').value.trim() : '',
+    openai_api_key: document.getElementById('sett-openai-key') ? document.getElementById('sett-openai-key').value.trim() : '',
+    openai_model: document.getElementById('sett-openai-model') ? document.getElementById('sett-openai-model').value.trim() : ''
   };
   
   try {
@@ -116,6 +128,33 @@ async function saveSettings() {
     saveBtn.innerHTML = oldText;
     if (window.lucide) lucide.createIcons();
     saveBtn.disabled = false;
+  }
+}
+
+async function testOpenAI() {
+  const button = document.getElementById('test-openai-btn');
+  if (!button) return;
+  const oldText = button.innerHTML;
+  button.disabled = true;
+  button.textContent = 'Testing…';
+  try {
+    const response = await fetch('/api/settings/test-openai', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        openai_api_key: document.getElementById('sett-openai-key')?.value.trim() || '',
+        openai_model: document.getElementById('sett-openai-model')?.value.trim() || '',
+      }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || 'OpenAI API key validation failed');
+    toast(data.message || 'OpenAI API key is valid', 'success');
+  } catch (error) {
+    toast(error.message || 'OpenAI API key validation failed', 'error');
+  } finally {
+    button.innerHTML = oldText;
+    button.disabled = false;
+    if (window.lucide) lucide.createIcons();
   }
 }
 

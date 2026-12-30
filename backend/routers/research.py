@@ -1,18 +1,83 @@
 """Research-provider health and website enrichment endpoints."""
 import json
-from fastapi import APIRouter, Depends, HTTPException
+import threading
+from uuid import uuid4
+from typing import Optional
+from pydantic import BaseModel, Field
+from sqlalchemy import or_, and_
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query, UploadFile, File
 from sqlalchemy.orm import Session
 
-from database import get_db, Lead
+from database import get_db, Lead, ScrapeJob, Setting
 from scrapers.providers import provider_status, crawl_with_fallback
 from research.normalization import identity_keys
+from research.qualification import tracker_exclusions
+from research.niche_profiles import all_profiles,get_profile,registry as niche_registry
+from research.research_cache import CACHE
+from research.pipeline import process_pending_leads, process_job_leads, process_existing_leads
 
 router = APIRouter(prefix="/api/research", tags=["research"])
 
 
+@router.get("/niches")
+def niche_profiles(db: Session=Depends(get_db)):
+    item=db.query(Setting).filter_by(key='tracker_exclusion_metadata_v5').first()
+    metadata=json.loads(item.value or '{}') if item else {}
+    from research.niche_profiles import tracker_profiles
+    profiles=all_profiles()
+    seen={p['name'] for p in profiles}
+    profiles.extend(p for p in tracker_profiles(metadata.get('tabs',[])) if p['name'] not in seen)
+    return {"profiles":profiles,"tracker_snapshot":metadata or {"mode":"not_imported"},"cache":CACHE.stats(),"paid":False}
+
+@router.get("/niches/metrics")
+def niche_metrics(db: Session=Depends(get_db)):
+    from collections import Counter
+    groups={}
+    for row in db.query(Lead.category,Lead.research_status,Lead.qualification_status,Lead.research_checks).all():
+        profile=get_profile(row.category)['name']
+        counts=groups.setdefault(profile,Counter())
+        counts['saved']+=1
+        counts['completed']+=int(row.research_status=='completed')
+        counts['qualified_v5']+=int(row.qualification_status=='qualified' and row.research_status=='completed' and '"version": 5' in (row.research_checks or ''))
+        try:checks=json.loads(row.research_checks or '{}')
+        except ValueError:checks={}
+        run=checks.get('run_metrics',{})
+        if run.get('revision')==5:
+            counts['checked_v5']+=1
+            counts['elapsed_seconds']+=float(run.get('elapsed_seconds') or 0)
+            counts['directory_fields_added']+=len(checks.get('directory_research',{}).get('new_fields') or [])
+            fields=checks.get('contact_evidence',{})
+            for key in ('decision_maker_name','decision_maker_email','decision_maker_phone','business_email','business_phone'):
+                counts['missing_'+key]+=int(key not in fields)
+    for values in groups.values():
+        if values.get('checked_v5'):
+            values['mean_seconds_per_checked']=round(values['elapsed_seconds']/values['checked_v5'],2)
+    return {"counts":{k:dict(v) for k,v in groups.items()},"cache":CACHE.stats(),"paid":False}
+
 @router.get("/providers")
 def providers():
     return {"providers": provider_status(), "mode": "research-only"}
+
+
+@router.post("/backfill")
+def backfill_research(background_tasks: BackgroundTasks,
+                      limit: int = Query(100, ge=1, le=1000)):
+    """Run the mandatory research pass for older leads not yet enriched."""
+    background_tasks.add_task(process_pending_leads, limit)
+    return {"status": "started", "limit": limit,
+            "message": "Pending leads are being researched and will appear in the feed when complete."}
+
+
+@router.post("/jobs/{job_id}/backfill")
+def backfill_job_research(job_id: int, background_tasks: BackgroundTasks,
+                          force: bool = Query(False), db: Session = Depends(get_db)):
+    """Retry failed research for one job, or refresh all its leads when forced."""
+    job = db.get(ScrapeJob, job_id)
+    if not job:
+        raise HTTPException(404, "Scrape job not found")
+    background_tasks.add_task(process_job_leads, job_id,
+                              json.loads(job.task_payload or '{}').get('mode') == 'qualified', force)
+    return {"status": "started", "job_id": job_id, "force": force}
 
 
 @router.get("/dedupe")
@@ -59,3 +124,107 @@ async def enrich_website(lead_id: int, db: Session = Depends(get_db)):
     return {"lead_id": lead.id, "provider": result.get("provider", "local"),
             "status": result.get("status"), "sources": urls,
             "emails": result.get("emails", []), "phones": result.get("phones", [])}
+
+@router.post("/tracker-exclusions")
+async def import_tracker_exclusions(file: UploadFile=File(...), db: Session=Depends(get_db)):
+    """Import a user-provided tracker snapshot as a deduplication index.
+    Never update or delete existing leads, or send tracker data outside this app.
+    """
+    import csv, io
+    from zipfile import ZipFile
+    data=await file.read(16*1024*1024+1)
+    if len(data)>16*1024*1024: raise HTTPException(400,"Tracker file exceeds 16 MB")
+    filename=(file.filename or "").lower()
+    keys=set(); total=0; tabs=[]
+    try:
+        if filename.endswith(".xlsx"):
+            from openpyxl import load_workbook
+            with ZipFile(io.BytesIO(data)) as archive:
+                if sum(i.file_size for i in archive.infolist())>128*1024*1024: raise ValueError("Uncompressed workbook too large")
+            book=load_workbook(io.BytesIO(data),read_only=True,data_only=True,keep_links=False)
+            try:
+                excluded={str(x).strip().casefold() for x in niche_registry().get('tracker',{}).get('exclude_tabs',[])}
+                for sheet in book.worksheets:
+                    if sheet.title.strip().casefold() in excluded or get_profile(sheet.title).get("enabled",True) is False:continue
+                    found,count=tracker_exclusions(sheet.iter_rows(values_only=True))
+                    if count:tabs.append(sheet.title)
+                    keys.update(found); total+=count
+            finally: book.close()
+        elif filename.endswith(".csv"):
+            found,total=tracker_exclusions(csv.reader(io.StringIO(data.decode("utf-8-sig"))))
+            keys.update(found)
+        else: raise ValueError("Select an XLSX or CSV tracker export")
+    except Exception as exc:
+        raise HTTPException(400,"Could not read the tracker: "+str(exc)[:200])
+    if not keys: raise HTTPException(400,"No matching Company Name and Business Phone/Website columns found")
+    # Keep historical hashes, so newly exported tracker snapshots are additive.
+    item=db.query(Setting).filter_by(key="tracker_exclusion_keys_v2").first()
+    if item:
+        previous=set(json.loads(item.value or "[]"))
+        keys.update(previous)
+        item.value=json.dumps(sorted(keys))
+    else: db.add(Setting(key="tracker_exclusion_keys_v2",value=json.dumps(sorted(keys))))
+    from datetime import datetime,timezone
+    metadata={'imported_at':datetime.now(timezone.utc).isoformat(),'records_read':total,'exclusion_keys':len(keys),'tabs':tabs,'mode':'local_hashed_snapshot'}
+    meta=db.query(Setting).filter_by(key='tracker_exclusion_metadata_v5').first()
+    if meta:meta.value=json.dumps(metadata)
+    else:db.add(Setting(key='tracker_exclusion_metadata_v5',value=json.dumps(metadata)))
+    db.commit()
+    return metadata
+
+# Qualification runs are intentionally bounded and use the same zero-credit
+# pipeline as new scrapes. Status is separate from saved lead/caller status.
+_existing_lock=threading.Lock()
+_existing_runs={}
+
+class ExistingQualificationRequest(BaseModel):
+    lead_ids: list[int]=Field(default_factory=list,max_length=100)
+    job_id: Optional[int]=None
+    limit: int=Field(default=100,ge=1,le=100)
+    category: str=Field(default="",max_length=200)
+    city: str=Field(default="",max_length=200)
+    country: str=Field(default="",max_length=120)
+
+def _execute_existing(run_id,ids,target):
+    def progress(result):
+        with _existing_lock:
+            run=_existing_runs[run_id]
+            run["processed"]+=1
+            run[result]+=1
+    try:
+        process_existing_leads(ids,target,progress)
+        with _existing_lock: _existing_runs[run_id]["status"]="complete"
+    except Exception:
+        with _existing_lock: _existing_runs[run_id]["status"]="failed"
+
+@router.post("/qualify-existing")
+def qualify_existing(req: ExistingQualificationRequest, background_tasks: BackgroundTasks, db: Session=Depends(get_db)):
+    query=db.query(Lead.id)
+    if req.lead_ids:
+        query=query.filter(Lead.id.in_(req.lead_ids))
+    else:
+        # Includes raw/imported and legacy-qualified rows with no strict evidence.
+        v2=Lead.research_checks.like('%"version": 5%')
+        attempted=Lead.research_checks.like('%"existing_qualification_revision": 5%')
+        query=query.filter(or_(Lead.qualification_status.is_(None),Lead.qualification_status=="needs_review",
+                               and_(Lead.qualification_status=="qualified",or_(Lead.research_checks.is_(None),~v2))),
+                           or_(Lead.research_checks.is_(None),~attempted))
+    if req.job_id is not None: query=query.filter(Lead.scrape_job_id==req.job_id)
+    ids=[row.id for row in query.order_by(Lead.id.desc()).limit(req.limit).all()]
+    if not ids: raise HTTPException(400,"No unchecked matching leads. Select individual rows to recheck earlier results.")
+    target={k:v.strip() for k,v in (("category",req.category),("city",req.city),("country",req.country)) if v.strip()}
+    with _existing_lock:
+        if any(run["status"]=="running" for run in _existing_runs.values()):
+            raise HTTPException(409,"An existing-lead qualification run is already active.")
+        for key in list(_existing_runs)[:-10]:
+            if _existing_runs[key]["status"]!="running": del _existing_runs[key]
+        run_id=uuid4().hex
+        _existing_runs[run_id]={"run_id":run_id,"status":"running","total":len(ids),"processed":0,"qualified":0,"review":0,"failed":0,"missing":0,"paid":False}
+    background_tasks.add_task(_execute_existing,run_id,ids,target)
+    return dict(_existing_runs[run_id])
+
+@router.get("/qualify-existing/{run_id}")
+def existing_qualification_status(run_id: str):
+    with _existing_lock:
+        if run_id not in _existing_runs: raise HTTPException(404,"Run not found; refresh saved lead status.")
+        return dict(_existing_runs[run_id])

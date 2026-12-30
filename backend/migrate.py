@@ -33,6 +33,8 @@ def run_migrations():
         "decision_maker_title": "TEXT",
         "decision_maker_email": "TEXT",
         "decision_maker_phone": "TEXT",
+        "caller_name": "TEXT",
+        "remarks": "TEXT",
         "linkedin_profile": "TEXT",
         "hiring_status": "TEXT DEFAULT 'Unknown'",
         "hiring_details": "TEXT",
@@ -43,6 +45,9 @@ def run_migrations():
         "enrichment_data": "TEXT",
         "enrichment_confidence": "REAL",
         "research_sources": "TEXT",
+        "research_status": "TEXT DEFAULT 'pending'",
+        "research_checks": "TEXT",
+        "research_completed_at": "TIMESTAMP",
     }
     for col_name, col_type in lead_columns.items():
         if col_name not in leads_columns:

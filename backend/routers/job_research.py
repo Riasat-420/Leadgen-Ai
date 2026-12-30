@@ -6,10 +6,8 @@ LinkedIn, Indeed, Glassdoor, or other protected platforms.
 import asyncio
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
-from scrapers import apify_maps
-from scrapers.providers import firecrawl_search
+from scrapers.providers import public_search
 from scrapers.jobspy_adapter import available as jobspy_available, scrape as scrape_jobspy, SUPPORTED_SITES
-from config import FIRECRAWL_API_KEY
 
 router = APIRouter(prefix="/api/research/jobs", tags=["research"])
 
@@ -29,26 +27,9 @@ async def search_job_signals(
             return {"provider": "jobspy", "sites": selected_sites, "query": search, "results": results}
         except Exception:
             pass
-    if FIRECRAWL_API_KEY:
-        try:
-            results = await firecrawl_search(search, limit)
-            return {"provider": "firecrawl", "query": search, "results": results}
-        except Exception:
-            pass
     try:
-        token, _ = apify_maps.credentials()
-        response = apify_maps.request(
-            token, "acts/apify~google-search-scraper/run-sync-get-dataset-items", "POST",
-            params={"timeout": 60}, timeout=75,
-            json={"queries": search, "maxPagesPerQuery": 1, "countryCode": "gb", "languageCode": "en"},
-        )
-        results = []
-        for page in response if isinstance(response, list) else []:
-            for item in page.get("organicResults", [])[:limit]:
-                results.append({"title": item.get("title"), "url": item.get("url"),
-                                "snippet": item.get("description")})
-        return {"provider": "apify", "query": search, "results": results[:limit]}
-    except HTTPException:
-        raise
+        result = await public_search(search, limit)
+        return {"provider": result.get("provider"), "query": search,
+                "results": result.get("results", []), "errors": result.get("errors", [])}
     except Exception as exc:
-        raise HTTPException(503, f"No job-search provider is available: {type(exc).__name__}")
+        raise HTTPException(503, f"No free public job-search source is available: {type(exc).__name__}")

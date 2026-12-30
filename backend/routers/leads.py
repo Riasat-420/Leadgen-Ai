@@ -4,12 +4,14 @@ Leads Router — CRUD operations for the leads database.
 import json
 import csv
 import io
+import math
 import re
 from typing import Optional, List
 
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query, UploadFile, File
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
+from sqlalchemy import or_, and_
 
 from database import get_db, Lead, OutreachLog, SessionLocal
 from database import get_setting
@@ -19,40 +21,40 @@ from ai.analyzer import analyze_lead, generate_messages
 router = APIRouter(prefix="/api/leads", tags=["leads"])
 
 
+def _json_response_safe(value):
+    """Replace non-finite provider values so strict JSON responses remain valid."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: _json_response_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_response_safe(item) for item in value]
+    return value
+
+
 @router.post('/{lead_id}/crawl-website')
 async def crawl_lead_website(lead_id: int, db: Session = Depends(get_db)):
-    from scrapers.site_crawler import crawl_website, apply_crawl
+    from scrapers.site_crawler import apply_crawl
+    from scrapers.providers import crawl_with_fallback
     lead=db.get(Lead,lead_id)
     if not lead: raise HTTPException(404,'Lead not found')
     if not lead.website: raise HTTPException(400,'This lead has no website')
-    result=await crawl_website(lead.website)
+    result=await crawl_with_fallback(lead.website)
     apply_crawl(lead,result)
     db.commit()
     return {'lead_id':lead.id, **result}
 
 
 @router.post("/{lead_id}/research-decision-maker")
-def research_decision_maker(lead_id: int, db: Session = Depends(get_db)):
-    """Search Apify Google results for public decision-maker evidence."""
-    from scrapers import apify_maps
-    lead = db.query(Lead).filter(Lead.id == lead_id).first()
-    if not lead:
-        raise HTTPException(status_code=404, detail="Lead not found")
-    token, connection = apify_maps.credentials()
-    domain = re.sub(r"^www\.", "", (lead.website or "").split("/")[2] if lead.website and "/" in lead.website else "")
-    query = f'"{lead.business_name}" {domain} founder owner director LinkedIn'
-    results = apify_maps.request(token, "acts/apify~google-search-scraper/run-sync-get-dataset-items",
-        "POST", params={"timeout": 60}, timeout=75,
-        json={"queries": query, "maxPagesPerQuery": 1, "countryCode": "gb", "languageCode": "en"})
-    evidence = []
-    for page in results if isinstance(results, list) else []:
-        for item in page.get("organicResults", [])[:8]:
-            evidence.append({"title": item.get("title"), "url": item.get("url"), "snippet": item.get("description")})
-    source_list = [item["url"] for item in evidence if item.get("url")]
-    lead.source_urls = "\n".join(dict.fromkeys(filter(None, [lead.source_urls, *source_list]))) or None
-    lead.hiring_details = json.dumps(evidence, ensure_ascii=False)
-    db.commit()
-    return {"lead_id": lead.id, "account": connection.get("name") if connection else "Environment token", "evidence": evidence}
+async def research_decision_maker(lead_id: int, db: Session = Depends(get_db)):
+    """Re-run the free evidence pass; configured paid keys are not used."""
+    from research.pipeline import enrich_lead
+    lead=db.get(Lead,lead_id)
+    if not lead: raise HTTPException(404,'Lead not found')
+    result=await enrich_lead(lead,db,qualified_mode=True,preserve_status=True)
+    decision=result.get('checks',{}).get('decision_maker',{})
+    return {'lead_id':lead.id,'provider':decision.get('provider'),'evidence':decision.get('evidence',[]),
+            'errors':decision.get('errors',[]),'openai_research':None,'qualification_status':lead.qualification_status}
 
 
 # ── Pydantic Schemas ───────────────────────────────────────
@@ -70,6 +72,22 @@ class QualificationUpdate(BaseModel):
     reason: Optional[str] = None
 
 
+class LeadSheetUpdate(BaseModel):
+    business_name: Optional[str] = None
+    website: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    decision_maker_name: Optional[str] = None
+    decision_maker_title: Optional[str] = None
+    decision_maker_email: Optional[str] = None
+    decision_maker_phone: Optional[str] = None
+    caller_name: Optional[str] = None
+    remarks: Optional[str] = None
+    linkedin_profile: Optional[str] = None
+    notes: Optional[str] = None
+    hiring_status: Optional[str] = None
+
+
 @router.patch("/{lead_id}/qualification")
 def update_qualification(lead_id: int, update: QualificationUpdate, db: Session = Depends(get_db)):
     if update.status not in {"needs_review", "qualified", "rejected"}:
@@ -77,6 +95,12 @@ def update_qualification(lead_id: int, update: QualificationUpdate, db: Session 
     lead = db.query(Lead).filter(Lead.id == lead_id).first()
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
+    if update.status == "qualified":
+        from research.qualification import assess
+        checks=json.loads(lead.research_checks or '{}')
+        result=assess(lead,checks)
+        if lead.research_status!='completed' or result['status']!='qualified':
+            raise HTTPException(400, 'Qualification requires verified evidence: '+'; '.join(result['reasons']))
     lead.qualification_status = update.status
     lead.qualification_reason = (update.reason or "").strip() or None
     db.commit()
@@ -84,8 +108,30 @@ def update_qualification(lead_id: int, update: QualificationUpdate, db: Session 
             "qualification_reason": lead.qualification_reason}
 
 
+@router.patch("/{lead_id}/sheet-row")
+def update_lead_sheet_row(lead_id: int, update: LeadSheetUpdate, db: Session = Depends(get_db)):
+    lead = db.query(Lead).filter(Lead.id == lead_id).first()
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    changes = update.model_dump(exclude_unset=True)
+    if "hiring_status" in changes:
+        status = (changes["hiring_status"] or "Unknown").strip().casefold()
+        allowed = {"hiring": "Hiring", "not hiring": "Not Hiring", "unknown": "Unknown"}
+        if status not in allowed:
+            raise HTTPException(status_code=400, detail="Hiring status must be Hiring, Not Hiring, or Unknown")
+        changes["hiring_status"] = allowed[status]
+    for field, value in changes.items():
+        setattr(lead, field, value.strip() if isinstance(value, str) else value)
+    if set(changes)&{'business_name','website','email','phone','decision_maker_name','decision_maker_title','decision_maker_email','decision_maker_phone'}:
+        lead.qualification_status='needs_review'
+        lead.qualification_reason='Contact edited; repeat evidence verification before qualifying.'
+    db.commit()
+    db.refresh(lead)
+    return _lead_to_dict(lead)
+
+
 def _lead_to_dict(lead: Lead) -> dict:
-    return {
+    return _json_response_safe({
         "id": lead.id,
         "business_name": lead.business_name,
         "category": lead.category,
@@ -96,6 +142,8 @@ def _lead_to_dict(lead: Lead) -> dict:
         "decision_maker_email": lead.decision_maker_email,
         "decision_maker_phone": lead.decision_maker_phone,
         "linkedin_profile": lead.linkedin_profile,
+        "caller_name": lead.caller_name,
+        "remarks": lead.remarks,
         "hiring_status": lead.hiring_status or "Unknown",
         "hiring_details": lead.hiring_details,
         "source_urls": lead.source_urls,
@@ -112,6 +160,9 @@ def _lead_to_dict(lead: Lead) -> dict:
         "enrichment_data": json.loads(lead.enrichment_data) if lead.enrichment_data else None,
         "enrichment_confidence": lead.enrichment_confidence,
         "research_sources": json.loads(lead.research_sources) if lead.research_sources else [],
+        "research_status": lead.research_status or "pending",
+        "research_checks": json.loads(lead.research_checks) if lead.research_checks else {},
+        "research_completed_at": lead.research_completed_at.isoformat() if lead.research_completed_at else None,
         "google_rating": lead.google_rating,
         "review_count": lead.review_count,
         "maps_url": lead.maps_url,
@@ -146,7 +197,7 @@ def _lead_to_dict(lead: Lead) -> dict:
         "notes": lead.notes,
         "created_at": lead.created_at.isoformat() if lead.created_at else None,
         "updated_at": lead.updated_at.isoformat() if lead.updated_at else None,
-    }
+    })
 
 
 @router.post("/import-csv")
@@ -156,45 +207,94 @@ async def import_leads_csv(file: UploadFile = File(...), db: Session = Depends(g
                 "Decision-maker Phone", "LinkedIn Profile", "Note",
                 "Hiring Status (Hiring / Not Hiring / Unknown)"]
     try:
-        content = (await file.read()).decode("utf-8-sig")
+        data=await file.read(16*1024*1024+1)
+        if len(data)>16*1024*1024: raise HTTPException(400,"File exceeds 16 MB")
+        if (file.filename or '').lower().endswith('.xlsx'):
+            from openpyxl import load_workbook
+            from zipfile import ZipFile
+            with ZipFile(io.BytesIO(data)) as z:
+                if sum(i.file_size for i in z.infolist())>128*1024*1024: raise HTTPException(400,"Workbook too large")
+            book=load_workbook(io.BytesIO(data),read_only=True,data_only=True,keep_links=False)
+            try:
+                sheet=book.worksheets[0]
+                buf=io.StringIO(); writer=csv.writer(buf); writer.writerows(sheet.iter_rows(values_only=True))
+                content=buf.getvalue()
+            finally: book.close()
+        else: content=data.decode("utf-8-sig")
         reader = csv.DictReader(io.StringIO(content))
-        if not reader.fieldnames or any(name not in reader.fieldnames for name in required):
-            raise HTTPException(status_code=400, detail="CSV headers must match the lead sheet columns")
+        if not reader.fieldnames:
+            raise HTTPException(status_code=400, detail="CSV header row is missing")
+        reader.fieldnames = [(name or '').strip() for name in reader.fieldnames]
+        aliases = {
+            'Company Name':['company','business','business name','organisation','organization','practice','agency'],
+            'Company Website':['website','url','company url','business website'],
+            'Category':['niche','sector','industry','business category'],
+            'City':['town','location','region'],
+            'Country':['country','nation'],
+            'Business Email':['email','general email','company email'],
+            'Business Phone':['phone','telephone','company phone'],
+            'Decision-maker Name':['decision maker','contact name','owner name','director name'],
+            'Decision-maker Job Title':['job title','role','position','decision maker title'],
+            'Decision-maker Email':['contact email','direct email'],
+            'Decision-maker Phone':['contact phone','direct phone'],
+            'Caller Name':['caller','assigned caller','owner'],
+            'Remarks':['remark','status','call status'],
+            'LinkedIn Profile':['linkedin','linkedin url','linkedin profile url'],
+            'Note':['notes','description','business notes','research notes'],
+            'Hiring Status (Hiring / Not Hiring / Unknown)':['hiring status','hiring','recruiting status'],
+        }
+        def header_key(value):
+            return re.sub(r'[^a-z0-9]+','',value.casefold())
+        source_headers={header_key(h):h for h in reader.fieldnames}
+        header_map={}
+        for canonical in required + ['Caller Name','Remarks','Category','City','Country']:
+            candidates=[canonical,*aliases.get(canonical,[])]
+            found=next((source_headers[header_key(v)] for v in candidates if header_key(v) in source_headers),None)
+            if found:header_map[canonical]=found
+        if 'Company Name' not in header_map:
+            raise HTTPException(status_code=400,detail='Could not match a company name column. Rename it to Company Name and retry.')
         created = updated = skipped = 0
         row_errors = []
         for row_num, row in enumerate(reader, start=2):
-            name = (row.get("Company Name") or "").strip()
+            def mapped(column):
+                return row.get(header_map.get(column,'')) if header_map.get(column) else None
+            name = (mapped("Company Name") or "").strip()
             if not name:
                 skipped += 1
                 continue
-            status = (row.get("Hiring Status (Hiring / Not Hiring / Unknown)") or "Unknown").strip()
+            status = (mapped("Hiring Status (Hiring / Not Hiring / Unknown)") or "Unknown").strip()
             if status.lower() not in {"hiring", "not hiring", "unknown"}:
                 row_errors.append({"row": row_num, "error": f"Invalid hiring status: {status}"})
                 continue
             def val(column):
-                value = (row.get(column) or "").strip()
+                value = (mapped(column) or "").strip()
                 return value or None
             website = val("Company Website")
             note = val("Note")
+            remarks = val("Remarks")
             urls = re.findall(r"https?://[^\s,;<>]+", note or "")
             normalized = re.sub(r"[^a-z0-9]+", "", name.casefold())
             existing = next((lead for lead in db.query(Lead).filter(Lead.business_name == name).all()
                              if re.sub(r"[^a-z0-9]+", "", lead.business_name.casefold()) == normalized), None)
             lead = existing or Lead(business_name=name)
-            lead.website = website
-            lead.email = val("Business Email")
-            lead.phone = val("Business Phone")
-            lead.decision_maker_name = val("Decision-maker Name")
-            lead.decision_maker_title = val("Decision-maker Job Title")
-            lead.decision_maker_email = val("Decision-maker Email")
-            lead.decision_maker_phone = val("Decision-maker Phone")
-            lead.linkedin_profile = val("LinkedIn Profile")
-            lead.hiring_status = status.title() if status.lower() != "not hiring" else "Not Hiring"
-            lead.notes = note
-            lead.source_urls = "\n".join(urls) or website
-            lead.source = "csv_import"
-            lead.country = "United Kingdom"
-            lead.has_website = bool(website)
+            incoming={"website":website,"email":val("Business Email"),"phone":val("Business Phone"),
+                      "decision_maker_name":val("Decision-maker Name"),"decision_maker_title":val("Decision-maker Job Title"),
+                      "decision_maker_email":val("Decision-maker Email"),"decision_maker_phone":val("Decision-maker Phone"),
+                      "linkedin_profile":val("LinkedIn Profile"),"caller_name":val("Caller Name"),"remarks":remarks,"notes":note}
+            for key,value in incoming.items():
+                if value is not None or not existing: setattr(lead,key,value)
+            if not existing or status.lower()!="unknown": lead.hiring_status = status.title() if status.lower()!="not hiring" else "Not Hiring"
+            if urls or website:
+                lead.source_urls="\n".join(dict.fromkeys((lead.source_urls or "").splitlines()+urls+([website] if website else [])))
+            if not existing: lead.source="csv_import"
+            lead.country = val("Country") or lead.country or "United Kingdom"
+            lead.category = val("Category") or lead.category
+            lead.city = val("City") or lead.city
+            lead.qualification_status='needs_review'
+            lead.qualification_reason='Imported contact data requires fresh public verification.'
+            lead.research_status='pending'
+            lead.research_checks=None
+            lead.has_website = bool(lead.website)
             if existing:
                 updated += 1
             else:
@@ -223,6 +323,7 @@ def list_leads(
     source: Optional[str] = Query(None),
     job_id: Optional[int] = Query(None),
     qualification_status: Optional[str] = Query(None),
+    research_status: Optional[str] = Query(None),
     sort_by: str = Query("created_at"),
     sort_dir: str = Query("desc"),
     page: int = Query(1, ge=1),
@@ -242,7 +343,19 @@ def list_leads(
     if job_id is not None:
         q = q.filter(Lead.scrape_job_id == job_id)
     if qualification_status:
-        q = q.filter(Lead.qualification_status == qualification_status)
+        v2=Lead.research_checks.like('%"version": 5%')
+        if qualification_status=='qualified':
+            q=q.filter(Lead.qualification_status=='qualified',v2,Lead.research_status=='completed')
+        elif qualification_status=='needs_review':
+            q=q.filter(or_(Lead.qualification_status=='needs_review',
+                           and_(Lead.qualification_status=='qualified',or_(Lead.research_checks.is_(None),~v2))))
+        else: q=q.filter(Lead.qualification_status==qualification_status)
+    # The lead feed is an enriched feed. Raw/researching/blocked records remain
+    # in the database for diagnostics but are not surfaced by default.
+    if research_status and research_status != "any":
+        q = q.filter(Lead.research_status == research_status)
+    elif not research_status:
+        q = q.filter(Lead.research_status == "completed")
     if search:
         q = q.filter(
             Lead.business_name.ilike(f"%{search}%")

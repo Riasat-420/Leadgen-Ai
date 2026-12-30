@@ -24,13 +24,14 @@ const PLATFORM_COLORS = {
 async function loadScraper() {
   loadQuickTargets();
   loadJobs();
+  loadNicheProfiles();
 }
 
 async function loadQuickTargets() {
   const el = document.getElementById('quick-targets');
 
   try {
-    const targets = await API.getTargets();
+    const targets = (await API.getTargets()).filter(t => !t.platform || t.platform === 'google_maps');
 
     // Group by platform
     const groups = {};
@@ -83,6 +84,33 @@ async function loadQuickTargets() {
   }
 }
 
+async function loadNicheProfiles() {
+  try {
+    const data = await API.get('/api/research/niches');
+    const list = document.getElementById('niche-profile-list');
+    if (list) list.replaceChildren(...data.profiles.filter(x=>x.enabled!==false).map(x=>{const opt=document.createElement('option'); opt.value=x.name; return opt;}));
+    const input = document.getElementById('scrape-category');
+    const status = document.getElementById('niche-profile-status');
+    const showPolicy=()=>{
+      if(!status||!input)return;
+      const label=input.value.trim().toLowerCase();
+      const policy=data.profiles.find(x=>x.name.toLowerCase()===label||(x.aliases||[]).some(a=>a.toLowerCase()===label));
+      const sources=(policy?.sources||[]).filter(x=>x.enabled&&x.detail_path).length;
+      status.textContent=(policy?.phone_policy==='one_attributed'?'One separately attributed work phone allowed':'Strict separate business + decision-maker phones')+' • '+sources+' enabled directory adapters • Free-first';
+    };
+    if(input)input.oninput=showPolicy;
+    showPolicy();
+    const snapshot=document.getElementById('niche-tracker-snapshot');
+    if(snapshot)snapshot.textContent=data.tracker_snapshot?.imported_at?'Local tracker snapshot: '+new Date(data.tracker_snapshot.imported_at).toLocaleString()+' • '+data.tracker_snapshot.records_read+' rows':'No dated tracker snapshot imported; upload the latest workbook for master dedupe.';
+    const metrics=document.getElementById('v5-niche-metrics');
+    if(metrics){
+      const data=await API.get('/api/research/niches/metrics');
+      const groups=Object.entries(data.counts||{}).sort((a,b)=>a[0].localeCompare(b[0]));
+      metrics.textContent=['V5 qualification coverage (saved / qualified / checked):',...groups.map(([name,v])=>name+': '+v.saved+' / '+(v.qualified_v5||0)+' / '+(v.checked_v5||0)),'Cache hits: '+(data.cache?.hits||0)+' • Paid research: off by default'].join('\n');
+    }
+  } catch(error) { console.warn('Niche profile metadata unavailable',error); }
+}
+
 // ── Fill form helpers ─────────────────────────────────────
 function fillScrapeForm(category, city, country) {
   document.getElementById('scrape-category').value = category;
@@ -92,55 +120,14 @@ function fillScrapeForm(category, city, country) {
   showScrapeTab('google_maps');
 }
 
-function fillPlatformForm(platform, keyword) {
-  // Uncheck all checkboxes first
-  document.querySelectorAll('.scrape-platform-cb').forEach(cb => cb.checked = false);
-  // Check the one corresponding to the platform
-  const cb = document.querySelector(`.scrape-platform-cb[value="${platform}"]`);
-  if (cb) cb.checked = true;
-  
-  document.getElementById('platform-keyword').value = keyword;
-  const cityEl = document.getElementById('platform-city');
-  if (cityEl) cityEl.value = 'Remote';
-  const countryEl = document.getElementById('platform-country');
-  if (countryEl) countryEl.value = 'Global';
-  const budgetEl = document.getElementById('platform-budget');
-  if (budgetEl) budgetEl.value = 'any';
-  showScrapeTab('platform');
-}
+function showScrapeTab() { document.getElementById('gm-form')?.style.removeProperty('display'); }
 
-// ── Tab switching (Google Maps vs Platform) ───────────────
-let _activeScrapeTab = 'google_maps';
-
-function showScrapeTab(tab) {
-  _activeScrapeTab = tab;
-  const gmTab = document.getElementById('gm-tab');
-  const plTab = document.getElementById('platform-tab');
-  const gmForm = document.getElementById('gm-form');
-  const plForm = document.getElementById('platform-form');
-
-  if (!gmTab || !plTab) return;
-
-  if (tab === 'google_maps') {
-    gmTab.classList.add('active');
-    plTab.classList.remove('active');
-    gmForm.style.display = 'block';
-    plForm.style.display = 'none';
-  } else {
-    plTab.classList.add('active');
-    gmTab.classList.remove('active');
-    plForm.style.display = 'block';
-    gmForm.style.display = 'none';
-  }
-}
-
-// ── Start Google Maps scrape ──────────────────────────────
 async function startScrape() {
   const category   = document.getElementById('scrape-category').value.trim();
   const keywords   = document.getElementById('scrape-keywords').value.trim();
   const city       = document.getElementById('scrape-city').value.trim();
   const country    = document.getElementById('scrape-country').value.trim() || 'Unknown';
-  const maxResults = parseInt(document.getElementById('scrape-max').value) || 30;
+  const maxResults = parseInt(document.getElementById('scrape-max').value) || 150;
 
   if (!category || !city) {
     toast('Enter both category and city', 'warning');
@@ -154,11 +141,15 @@ async function startScrape() {
 
   try {
     const provider = document.getElementById('maps-provider').value;
-    if (maxResults < 1 || maxResults > 100) throw new Error('Choose 1 to 100 results');
-    const res = await API.startScrape({ category, keywords, city, country, max_results: maxResults, provider });
+    const mode = document.getElementById('maps-mode')?.value || 'qualified';
+    if (maxResults < 1 || maxResults > 200) throw new Error('Choose 1 to 200 results');
+    if (provider === 'apify' && maxResults > 100) throw new Error('Apify supports up to 100 results per run');
+    const allow_paid = provider === 'apify' && confirm('Apify may charge credits for this run. Approve this paid-provider run?');
+    if (provider === 'apify' && !allow_paid) return;
+    const res = await API.startScrape({ category, keywords, city, country, max_results: maxResults, provider, mode, allow_paid });
     _activeJobId = res.job_id;
     const qStr = keywords ? `${category} ${keywords} in ${city}` : `${category} in ${city}`;
-    toast(`Scrape started for "${qStr}"`, 'success');
+    toast(`${res.mode === 'qualified' ? 'Qualified batch' : 'Research batch'} started for "${qStr}"`, 'success');
     showActiveJob(res.job_id, qStr, 'google_maps');
     startPolling(res.job_id);
   } catch (e) {
@@ -171,82 +162,6 @@ async function startScrape() {
 }
 
 // ── Start Platform scrape ─────────────────────────────────
-async function startPlatformScrape() {
-  const checkedBoxes = document.querySelectorAll('.scrape-platform-cb:checked');
-  const platforms = [...checkedBoxes].map(cb => cb.value);
-  const keyword    = document.getElementById('platform-keyword').value.trim();
-  const maxResults = parseInt(document.getElementById('platform-max').value) || 30;
-  
-  const cityEl = document.getElementById('platform-city');
-  const countryEl = document.getElementById('platform-country');
-  const city = cityEl ? cityEl.value.trim() || 'Remote' : 'Remote';
-  const country = countryEl ? countryEl.value.trim() || 'Global' : 'Global';
-  const budgetEl = document.getElementById('platform-budget');
-  const budgetRange = budgetEl ? budgetEl.value : 'any';
-
-  if (platforms.length === 0) {
-    toast('Select at least one platform to scrape', 'warning');
-    return;
-  }
-  if (!keyword) {
-    toast('Enter a keyword to search', 'warning');
-    return;
-  }
-
-  const btn = document.getElementById('platform-scrape-btn');
-  btn.disabled = true;
-  btn.innerHTML = '<i data-lucide="loader" style="width:14px;height:14px;display:inline-block;vertical-align:middle;animation:spin 1s infinite linear;"></i> Starting...';
-  if (window.lucide) lucide.createIcons();
-
-  toast(`Launching scraper for ${platforms.length} platforms...`, 'info');
-
-  try {
-    let lastJobId = null;
-    let successCount = 0;
-    
-    // Launch parallel requests to the FastAPI backend scraper router
-    for (const p of platforms) {
-      try {
-        const res = await API.startPlatformScrape({
-          platform: p,
-          keyword,
-          max_results: maxResults,
-          city,
-          country,
-          budget_range: budgetRange
-        });
-        lastJobId = res.job_id;
-        successCount++;
-      } catch (err) {
-        console.error(`Failed to launch scrape for ${p}:`, err);
-      }
-    }
-    
-    if (successCount > 0) {
-      _activeJobId = lastJobId;
-      toast(`Launched scrapers for ${successCount}/${platforms.length} platforms!`, 'success');
-      const activePlatform = platforms[platforms.length - 1];
-      
-      let locsLabel = '';
-      if (city !== 'Remote') locsLabel += city;
-      if (country !== 'Global') locsLabel += (locsLabel ? ', ' : '') + country;
-      const queryLabel = locsLabel ? `[Multi] ${keyword} (${locsLabel})` : `[Multi] ${keyword}`;
-      
-      showActiveJob(lastJobId, queryLabel, activePlatform);
-      startPolling(lastJobId);
-    } else {
-      throw new Error('All platform scrape requests failed');
-    }
-  } catch (e) {
-    toast(e.message, 'error');
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = '<i data-lucide="play" style="width:14px;height:14px;vertical-align:middle;margin-right:4px;"></i> Start Scraping Platforms';
-    if (window.lucide) lucide.createIcons();
-  }
-}
-
-// ── Active job UI ─────────────────────────────────────────
 function showActiveJob(jobId, query, platform) {
   document.getElementById('job-idle-view').style.display = 'none';
   document.getElementById('job-active-view').style.display = 'flex';
@@ -293,10 +208,12 @@ function updateJobUI(job) {
   }
 
   if (job.status === 'completed') {
-    document.getElementById('progress-text').textContent = `Complete — ${job.leads_found} new leads found`;
+    document.getElementById('progress-text').textContent = job.qualified_count == null
+      ? `Complete — ${job.leads_found} leads found`
+      : `Complete — ${job.leads_found} leads found, ${job.qualified_count} qualified`;
     document.getElementById('progress-bar').style.width = '100%';
     document.getElementById('progress-pct').textContent = '100%';
-    toast(`Scrape complete — ${job.leads_found} new leads collected!`, 'success');
+    toast(`Scrape complete — ${job.leads_found} leads collected!`, 'success');
     stopPolling();
     loadJobs();
   } else if (job.status === 'failed') {
@@ -357,6 +274,8 @@ async function loadJobs() {
               ${job.status === 'paused' ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'resume')">Resume</button>` : ''}
               ${['running','paused','pending'].includes(job.status) ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'cancel')" style="color:var(--amber)">Cancel</button>` : ''}
               <a class="btn btn-sm" href="${API.jobExportUrl(job.id)}" download>Export</a>
+              <button class="btn btn-sm" onclick="openJobSpreadsheet(${job.id})">Spreadsheet</button>
+              <button class="btn btn-sm" onclick="researchBatchDeeply(${job.id})">Deep research</button>
               ${job.status !== 'running' && job.status !== 'paused' && job.status !== 'pending' ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'delete')" style="color:var(--red)">Delete</button>` : ''}
             </div>
           </td>
@@ -365,6 +284,17 @@ async function loadJobs() {
     if (window.lucide) lucide.createIcons();
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="7" class="empty-state">Error: ${esc(e.message)}</td></tr>`;
+  }
+}
+
+async function researchBatchDeeply(jobId) {
+  if (!confirm(`Re-run public research for every lead in batch #${jobId}? This uses free public sources only.`)) return;
+  try {
+    await API.researchBatch(jobId);
+    toast(`Deep research started for batch #${jobId}`, 'success');
+    loadJobs();
+  } catch (error) {
+    toast(error.message || 'Could not start batch research', 'error');
   }
 }
 
@@ -402,4 +332,20 @@ async function resumeJobView(jobId) {
 
 function stopPolling() {
   if (_pollInterval) { clearInterval(_pollInterval); _pollInterval = null; }
+}
+
+async function uploadTrackerExclusions(input) {
+  const file=input.files?.[0]; if (!file) return;
+  const status=document.getElementById('tracker-exclusions-status');
+  input.disabled=true; status.textContent='Reading tracker...';
+  try {
+    const body=new FormData(); body.append('file',file);
+    const response=await fetch(API.BASE+'/api/research/tracker-exclusions',{method:'POST',body});
+    const result=await response.json();
+    if (!response.ok) throw new Error(result.detail || 'Tracker import failed');
+    status.textContent=result.records_read+' tracker rows indexed for duplicate prevention.';
+    toast('Tracker duplicate exclusions updated', 'success');
+    loadNicheProfiles();
+  } catch(e) { status.textContent=e.message; toast(e.message,'error'); }
+  finally { input.disabled=false; input.value=''; }
 }

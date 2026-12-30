@@ -28,7 +28,7 @@ const API = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     });
-    if (!res.ok) throw new Error(`PATCH ${path} failed: ${res.status}`);
+    if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.detail || `PATCH ${path} failed: ${res.status}`); }
     return res.json();
   },
 
@@ -48,7 +48,10 @@ const API = {
   },
   async getLead(id)         { return this.get(`/api/leads/${id}`); },
   async updateLead(id, d)   { return this.patch(`/api/leads/${id}`, d); },
+  async qualifyExisting(data) { return this.post('/api/research/qualify-existing', data); },
+  async existingQualificationStatus(id) { return this.get('/api/research/qualify-existing/'+encodeURIComponent(id)); },
   async qualifyLead(id, d)  { return this.patch(`/api/leads/${id}/qualification`, d); },
+  async updateLeadSheetRow(id, d) { return this.patch(`/api/leads/${id}/sheet-row`, d); },
   async researchDecisionMaker(id) { return this.post(`/api/leads/${id}/research-decision-maker`, {}); },
   async crawlWebsite(id) { return this.post(`/api/leads/${id}/crawl-website`, {}); },
   async analyzeLead(id)     { return this.post(`/api/leads/${id}/analyze`, {}); },
@@ -71,8 +74,9 @@ const API = {
   async resumeJob(id)            { return this.post(`/api/scrape/${id}/resume`, {}); },
   async cancelJob(id)            { return this.post(`/api/scrape/${id}/cancel`, {}); },
   async deleteJob(id)            { return this.del(`/api/scrape/${id}`); },
-  jobExportUrl(id)               { return `${this.BASE}/api/scrape/${id}/export`; },
+  jobExportUrl(id)               { return `${this.BASE}/api/scrape/${id}/export?file_format=xlsx`; },
   async getTargets()             { return this.get('/api/scrape/targets'); },
+  async researchBatch(id)        { return this.post(`/api/research/jobs/${id}/backfill?force=true`, {}); },
 
   // ── Outreach ──────────────────────────────────────────
   async sendEmail(d)         { return this.post('/api/outreach/send-email', d); },
