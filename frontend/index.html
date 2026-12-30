@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/brand.css?v=20261228-11" />
   <link rel="stylesheet" href="css/workspace.css?v=20261230-v6c" />
+  <link rel="stylesheet" href="css/discover.css?v=20261230-layout3" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1" />
   <link rel="alternate icon" type="image/x-icon" href="/favicon.ico?v=1" />
@@ -60,14 +61,15 @@
   <section class="view active research-dashboard" id="view-dashboard">
   <div class="ws-hero"><div><div class="ws-eyebrow" id="brand-eyebrow">NSOL BPO / LEAD RESEARCH</div><h1 id="ws-greeting">Welcome, Dev Riasat.</h1><p>Here is your lead discovery and qualification overview.</p></div><div class="ws-actions"><select id="ws-days" class="filter-select" onchange="loadDashboard()" aria-label="Dashboard date range"><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select><button class="btn btn-primary" onclick="showView('scraper')"><i data-lucide="plus"></i> New research batch</button></div></div>
   <div class="ws-kpis">
-    <article class="ws-card ws-kpi"><div class="ws-kpi-head">Discovered leads <span class="ws-kpi-icon"><i data-lucide="scan-search"></i></span></div><strong id="ws-discovered">—</strong><p>Saved lead records</p></article>
-    <article class="ws-card ws-kpi"><div class="ws-kpi-head">Contact-qualified <span class="ws-kpi-icon"><i data-lucide="badge-check"></i></span></div><strong id="ws-contact">—</strong><p>Named work routes verified</p></article>
-    <article class="ws-card ws-kpi"><div class="ws-kpi-head">Fully enriched <span class="ws-kpi-icon"><i data-lucide="shield-check"></i></span></div><strong id="ws-full">—</strong><p>Strict niche evidence gate</p></article>
-    <article class="ws-card ws-kpi"><div class="ws-kpi-head">Needs review <span class="ws-kpi-icon"><i data-lucide="circle-alert"></i></span></div><strong id="ws-review">—</strong><p>Missing or unverified evidence</p></article>
+    <article class="ws-card ws-kpi"><div class="ws-kpi-head">Master tracker leads <span class="ws-kpi-icon"><i data-lucide="scan-search"></i></span></div><strong id="ws-discovered">—</strong><p>Synced UK tracker records</p></article>
+    <article class="ws-card ws-kpi"><div class="ws-kpi-head">Qualified <span class="ws-kpi-icon"><i data-lucide="badge-check"></i></span></div><strong id="ws-contact">—</strong><p>Named decision maker + work phone</p></article>
+    <article class="ws-card ws-kpi"><div class="ws-kpi-head">Fully enriched <span class="ws-kpi-icon"><i data-lucide="shield-check"></i></span></div><strong id="ws-full">—</strong><p>Separate business and decision-maker details</p></article>
+    <article class="ws-card ws-kpi"><div class="ws-kpi-head">Needs review <span class="ws-kpi-icon"><i data-lucide="circle-alert"></i></span></div><strong id="ws-review">—</strong><p>Missing or ambiguous contact details</p></article>
   </div>
+  <div class="ws-info" id="ws-tracker-reconciliation"><i data-lucide="database"></i><div>Checking tracker reconciliation...</div></div>
   <div class="ws-split">
-    <article class="ws-card"><div class="ws-card-head"><div><h2>Lead performance</h2><p>Daily discovery and contact qualification</p></div><span id="ws-chart-range" class="ws-pill">Last 7 days</span></div><div id="ws-chart" class="ws-chart"><div class="ws-empty">Loading live activity…</div></div><div class="ws-legend"><span><i></i> Discovered</span><span><i class="gold"></i> Contact-qualified</span></div></article>
-    <article class="ws-card"><div class="ws-card-head"><div><h2>Qualification pipeline</h2><p>Evidence-backed contact tiers</p></div><button class="btn btn-sm" onclick="showView('qualification')">View details</button></div><div id="ws-funnel"><div class="ws-empty">Loading pipeline…</div></div><p class="ws-small">Unknown fields are never guessed. Duplicates are excluded from new-lead exports.</p></article>
+    <article class="ws-card"><div class="ws-card-head"><div><h2>Lead performance</h2><p>Daily discovery and contact-ready records</p></div><span id="ws-chart-range" class="ws-pill">Last 7 days</span></div><div id="ws-chart" class="ws-chart"><div class="ws-empty">Loading live activity…</div></div><div class="ws-legend"><span><i></i> Discovered</span><span><i class="gold"></i> Qualified + fully enriched</span></div></article>
+    <article class="ws-card"><div class="ws-card-head"><div><h2>Qualification pipeline</h2><p>Saved contact completeness tiers</p></div><button class="btn btn-sm" onclick="showView('qualification')">View details</button></div><div id="ws-funnel"><div class="ws-empty">Loading pipeline…</div></div><p class="ws-small">Qualified and Fully Enriched are separate counts. Independent agent own details qualify. Scraping and verified export rules are unchanged.</p></article>
   </div>
   <div class="ws-bottom">
     <article class="ws-card"><div class="ws-card-head"><div><h2>Top source performance</h2><p>Verified source yield from research runs</p></div><button class="btn btn-sm" onclick="showView('source-library')">All sources</button></div><div class="ws-scroll"><table class="ws-table"><thead><tr><th>Source</th><th>Eligible</th><th>Yield</th><th>Status</th></tr></thead><tbody id="ws-sources"><tr><td colspan="4" class="ws-empty">Loading source data…</td></tr></tbody></table></div></article>
@@ -124,11 +126,16 @@
         <option value="business_name:asc">Business A–Z</option>
         <option value="scrape_job_id:desc">Latest Batch First</option>
       </select>
+      <select class="filter-select" id="filter-scope" onchange="loadLeads(1)">
+        <option value="master">Master tracker</option>
+        <option value="staging">New research candidates</option>
+        <option value="all">All local records</option>
+      </select>
       <select class="filter-select" id="filter-qualification" onchange="loadLeads(1)">
         <option value="">All Qualification States</option>
         <option value="needs_review">Needs Review</option>
-        <option value="contact_qualified">Contact-qualified or full (V6)</option>
-        <option value="qualified">Fully enriched</option>
+        <option value="qualified">Qualified</option>
+        <option value="fully_enriched">Fully Enriched</option>
         <option value="rejected">Rejected</option>
       </select>
       <select class="filter-select" id="filter-score">
@@ -194,7 +201,7 @@
     </div>
 
     <section id="leads-qualification-panel" class="leads-tab-panel" hidden>
-      <div class="qualification-heading"><div><span class="workspace-eyebrow">REVIEW WORKSPACE</span><h2>Qualification queue</h2><p>Check the public evidence and contact details before qualifying each lead.</p></div><div class="qualification-toolbar"><select class="filter-select" id="qualification-tier-filter" aria-label="Qualification tier" onchange="loadQualificationQueue(1)"><option value="needs_review">Needs review</option><option value="contact_qualified">Contact-qualified V6</option><option value="qualified">Fully enriched</option><option value="rejected">Rejected</option></select><select class="filter-select" id="qualification-job-filter" onchange="loadQualificationQueue(1)"><option value="">All batches</option></select><button class="btn btn-sm" onclick="loadQualificationQueue(1)"><i data-lucide="refresh-cw"></i> Refresh</button>
+      <div class="qualification-heading"><div><span class="workspace-eyebrow">REVIEW WORKSPACE</span><h2>Qualification queue</h2><p>Check the public evidence and contact details before qualifying each lead.</p></div><div class="qualification-toolbar"><select class="filter-select" id="qualification-tier-filter" aria-label="Qualification tier" onchange="loadQualificationQueue(1)"><option value="needs_review">Needs review</option><option value="qualified">Qualified</option><option value="fully_enriched">Fully Enriched</option><option value="rejected">Rejected</option></select><select class="filter-select" id="qualification-job-filter" onchange="loadQualificationQueue(1)"><option value="">All batches</option></select><button class="btn btn-sm" onclick="loadQualificationQueue(1)"><i data-lucide="refresh-cw"></i> Refresh</button>
         <button class="btn btn-primary btn-sm" onclick="qualifyExistingQueue()"><i data-lucide="sparkles"></i> Qualify next 100 (Free)</button></div></div>
       <div class="qualification-job-status" id="qualification-job-status" role="status" aria-live="polite" hidden></div>
       <div class="qualification-target-fields" style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0 16px">
@@ -229,102 +236,81 @@
 
   <!-- ── SCRAPER VIEW ───────────────────────────────── -->
   <section class="view" id="view-scraper">
-
-    <div class="scraper-grid" style="display:grid;grid-template-columns:1.1fr 1fr;gap:20px;align-items:start;">
-      <!-- Left Pane: Launch Panel Card -->
-      <div class="card scraper-panel" style="margin:0;">
-        <div class="card-header">
-          <h2 class="card-title">
-            <i data-lucide="scan-search"></i> Configure research batch
-          </h2>
-          <!-- Platform tabs -->
-          <div class="scraper-tabs">
-            <button class="scraper-tab active" id="gm-tab" onclick="showScrapeTab('google_maps')">
-              <i data-lucide="map-pin"></i> Discovery
-            </button>
-            <a class="scraper-tab import-verify-tab" href="/verify.html">
-              <i data-lucide="file-check-2"></i> Import &amp; Verify
-            </a>
+  <div class="discover-hero">
+    <div><h1>Discover Leads</h1><p>Find decision makers, not just companies.</p></div>
+    <div class="discover-hero-actions">
+      <a class="btn btn-sm" href="/verify.html"><i data-lucide="file-check-2"></i> Import &amp; Verify</a>
+      <button class="btn btn-sm" onclick="showView('research-jobs')"><i data-lucide="list-checks"></i> Research Jobs</button>
+    </div>
+  </div>
+  <div class="scraper-grid discover-grid">
+    <div class="discover-main">
+      <div id="gm-form" class="card discover-form">
+        <section class="discover-step" aria-labelledby="discover-market-title">
+          <div class="discover-step-heading"><span class="discover-step-num">1</span><div><h2 id="discover-market-title">Target market</h2><p>Define the market and size of your research batch.</p></div></div>
+          <div class="discover-fields discover-fields-two">
+            <div class="form-group"><label class="form-label" for="scrape-category">Niche <span class="discover-required">*</span></label><input type="text" id="scrape-category" list="niche-profile-list" class="form-input" placeholder="Choose or type a niche" required /><datalist id="niche-profile-list"></datalist></div>
+            <div class="form-group"><label class="form-label" for="scrape-keywords">Sub-niche / keywords <span class="discover-optional">optional</span></label><input type="text" id="scrape-keywords" class="form-input" placeholder="e.g. independent clinics" /></div>
           </div>
-        </div>
-        <div class="scraper-form" style="padding:20px;">
-          <!-- Google Maps form -->
-          <div id="gm-form">
-            <div class="form-group">
-              <label class="form-label" for="scrape-category">Business Category</label>
-              <input type="text" id="scrape-category" list="niche-profile-list" class="form-input" placeholder="Choose or type any niche" />
-              <datalist id="niche-profile-list"></datalist>
-              <small id="niche-profile-status"></small>
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="scrape-keywords">Search Keywords (Optional)</label>
-              <input type="text" id="scrape-keywords" class="form-input" placeholder="e.g. luxury, boutique, local" />
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="scrape-city">City</label>
-              <input type="text" id="scrape-city" class="form-input" placeholder="e.g. UK, London, Manchester" />
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="scrape-country">Country</label>
-              <input type="text" id="scrape-country" class="form-input" placeholder="e.g. United Kingdom" />
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="scrape-max">Target qualified leads / raw research limit</label>
-              <input type="number" id="scrape-max" class="form-input" value="150" min="1" max="200" />
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="maps-provider">Discovery source</label>
-              <select id="maps-provider" class="form-input" onchange="updatePaidCapVisibility()">
-                <option value="auto" selected>Auto (local first, no Apify credits)</option>
-                <option value="apify">Apify (uses account credits)</option>
-                <option value="local">Local Playwright + built-in website crawler</option>
-                <option value="contact_first">V6 contact-first official directories (free)</option>
-                <option value="nhs_ods">NHS directory — fast UK dental / GP research</option>
-              </select>
-              <div id="ws-paid-cap-field" hidden class="ws-paid-cap"><label class="form-label" for="ws-paid-cap">Maximum approved spend (USD)</label><input id="ws-paid-cap" type="number" min="0.01" step="0.01" class="form-input" placeholder="Enter explicit budget cap"><small>No paid job runs without a positive cap and your confirmation.</small></div><small>NHS directory supports up to 200 records. Enter UK as the city for national coverage. Decision-maker enrichment is separate.</small>
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="maps-mode">Batch mode</label>
-              <select id="maps-mode" class="form-input">
-                <option value="qualified" selected>Fully enriched (strict business + decision-maker contacts)</option>
-                <option value="contact_qualified">Contact-qualified (named work mobile + email; real estate)</option>
-                <option value="research">Research-only batch</option>
-              </select>
-              <div style="font-size:11px;color:var(--text-3);margin-top:6px;line-height:1.4">
-                Contact-qualified mode verifies the named independent agent, role, public mobile and work email first. The fully enriched tier additionally requires verified separate business routes. Missing fields remain blank. Complete qualification verifies company identity, niche, location and named work contacts. Real estate and trades require separate business and decision-maker numbers; ecommerce allows one explicitly attributed work number. Missing or duplicate contacts stay in review. No paid AI calls in free mode.
-              </div>
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="tracker-exclusions">Master tracker duplicate exclusions (optional)</label>
-              <input id="tracker-exclusions" type="file" accept=".xlsx,.csv" class="form-input" onchange="uploadTrackerExclusions(this)" />
-              <small>Upload your current tracker Excel/CSV export. Only hashed company, domain, email and phone identities are stored locally for duplicates. No sheet is changed.</small>
-              <div id="tracker-exclusions-status" aria-live="polite"></div><small id="niche-tracker-snapshot"></small>
-              <div id="v5-niche-metrics" hidden></div><button class="btn btn-sm" onclick="showView('niche-profiles')">View qualification coverage by niche</button>
-            </div>
-            <button class="btn btn-primary btn-full" id="scrape-btn" onclick="startScrape()">
-              <i data-lucide="play"></i> Start research
-            </button>
+          <div class="discover-fields discover-fields-three">
+            <div class="form-group"><label class="form-label" for="scrape-country">Country</label><input type="text" id="scrape-country" class="form-input" value="United Kingdom" placeholder="United Kingdom" /></div>
+            <div class="form-group"><label class="form-label" for="scrape-city">Region / city <span class="discover-required">*</span></label><input type="text" id="scrape-city" class="form-input" value="UK" placeholder="UK, London, Manchester" required /></div>
+            <div class="form-group"><label class="form-label" for="scrape-max">Target batch <span class="discover-required">*</span></label><input type="number" id="scrape-max" class="form-input" value="200" min="1" max="200" required /></div>
           </div>
-
-        </div>
+          <div class="discover-policy"><i data-lucide="shield-check"></i><small id="niche-profile-status" aria-live="polite">Qualification policy loads when a niche is selected.</small></div>
+        </section>
+        <section class="discover-step" aria-labelledby="discover-criteria-title">
+          <div class="discover-step-heading"><span class="discover-step-num">2</span><div><h2 id="discover-criteria-title">Research criteria</h2><p>Choose the qualification tier before starting.</p></div></div>
+          <div class="discover-field-title">Contact route strategy</div>
+          <div class="discover-mode-grid" role="radiogroup" aria-label="Contact route strategy">
+            <label class="discover-mode" data-mode="qualified"><input type="radio" name="discover-mode" value="qualified" checked /><span><strong>Both contact routes first</strong><small>Strict qualification: separate business and decision-maker work contacts, following niche policy.</small></span></label>
+            <label class="discover-mode" data-mode="contact_qualified"><input type="radio" name="discover-mode" value="contact_qualified" /><span><strong>Independent-owner fallback</strong><small>Named work email and phone; full contacts first, for supported contact-first niches.</small></span></label>
+            <label class="discover-mode discover-mode-wide" data-mode="research"><input type="radio" name="discover-mode" value="research" /><span><strong>Research only</strong><small>Discover candidates and retain incomplete contacts for later review.</small></span></label>
+          </div>
+          <select id="maps-mode" class="form-input" hidden aria-label="Batch mode"><option value="qualified" selected>Fully enriched</option><option value="contact_qualified">Contact-qualified</option><option value="research">Research only</option></select>
+          <p class="discover-mode-note" id="discover-mode-note" aria-live="polite">Qualification rules follow the selected niche.</p>
+          <div class="discover-checks" aria-label="Research checks">
+            <span><i data-lucide="check-circle-2"></i> Named decision maker</span><span><i data-lucide="check-circle-2"></i> Work email</span><span><i data-lucide="check-circle-2"></i> Direct work phone</span><span><i data-lucide="shield-check"></i> Master tracker dedupe</span><span><i data-lucide="link-2"></i> Social profiles when verified</span><span><i data-lucide="briefcase-business"></i> Hiring signals when found</span>
+          </div>
+          <small class="discover-explain">Checks are governed by the selected research mode and niche. Missing or ambiguous details remain in review; no contact information is invented.</small>
+        </section>
+        <section class="discover-step" aria-labelledby="discover-source-title">
+          <div class="discover-step-heading"><span class="discover-step-num">3</span><div><h2 id="discover-source-title">Data sources</h2><p>Choose the discovery method and review the duplicate protection.</p></div></div>
+          <div class="discover-field-title">Discovery source</div>
+          <div class="discover-source-grid" aria-label="Discovery sources">
+            <button type="button" class="discover-source" data-source="auto" aria-pressed="true"><i data-lucide="sparkles"></i><span><strong>Auto / free-first</strong><small>Approved adapters or local research</small></span></button>
+            <button type="button" class="discover-source" data-source="contact_first" aria-pressed="false"><i data-lucide="contact-round"></i><span><strong>Professional directories</strong><small>Contact-first sources</small></span></button>
+            <button type="button" class="discover-source" data-source="local" aria-pressed="false"><i data-lucide="globe"></i><span><strong>Local discovery</strong><small>Maps and company websites</small></span></button>
+            <button type="button" class="discover-source" data-source="nhs_ods" aria-pressed="false"><i data-lucide="hospital"></i><span><strong>NHS directory</strong><small>UK dental / GP research</small></span></button>
+            <button type="button" class="discover-source" data-source="apify" aria-pressed="false"><i data-lucide="coins"></i><span><strong>Apify (paid)</strong><small>Explicit spending cap required</small></span></button>
+          </div>
+          <select id="maps-provider" class="form-input" hidden aria-label="Discovery source"><option value="auto" selected>Auto (local first, no Apify credits)</option><option value="apify">Apify (uses account credits)</option><option value="local">Local Playwright + built-in website crawler</option><option value="contact_first">V6 contact-first official directories (free)</option><option value="nhs_ods">NHS directory - fast UK dental / GP research</option></select>
+          <div id="ws-paid-cap-field" hidden class="ws-paid-cap"><label class="form-label" for="ws-paid-cap">Maximum approved spend (USD)</label><input id="ws-paid-cap" type="number" min="0.01" step="0.01" class="form-input" placeholder="Enter explicit budget cap"><small>No paid job runs without a positive cap and your confirmation.</small></div>
+          <details class="discover-advanced"><summary><i data-lucide="database"></i> Master tracker duplicate exclusions <span id="discover-tracker-short">Checking snapshot...</span></summary>
+            <div class="form-group"><label class="form-label" for="tracker-exclusions">Update tracker snapshot (optional)</label><input id="tracker-exclusions" type="file" accept=".xlsx,.csv" class="form-input" onchange="uploadTrackerExclusions(this)" /><small>Only hashed identity keys are stored. Your online tracker is not changed.</small><div id="tracker-exclusions-status" aria-live="polite"></div><small id="niche-tracker-snapshot"></small><div id="v5-niche-metrics" hidden></div><button class="btn btn-sm" onclick="showView('niche-profiles')">View qualification coverage by niche</button></div>
+          </details>
+        </section>
+        <div class="discover-launch"><button class="btn btn-primary btn-full" id="scrape-btn" onclick="startScrape()"><i data-lucide="play"></i> Start research <i data-lucide="arrow-right"></i></button></div>
       </div>
-
-      <!-- Right Pane: Quick Targets & Active Progress Card -->
-      <div style="display:flex;flex-direction:column;gap:20px;">
-        <!-- Quick Targets -->
-        <div class="card" style="margin:0;padding:20px;">
-          <div class="card-header" style="padding:0 0 12px;border-bottom:1px solid var(--border);margin-bottom:12px;">
-            <h2 class="card-title" style="font-size:14px;font-weight:600;">
-              <i data-lucide="zap" style="color:var(--primary);width:16px;height:16px;display:inline-block;vertical-align:middle;margin-right:4px;"></i> Quick Launch Targets
-            </h2>
-          </div>
-          <div class="quick-targets" id="quick-targets" style="max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;">
-            <!-- Populated dynamically -->
-          </div>
-        </div>
-
-        <!-- Live research status / Active Job Panel -->
-        <div class="card" id="active-job-card" style="margin:0;padding:20px;">
+    </div>
+    <aside class="discover-aside">
+      <div class="card discover-summary">
+        <h2>Search summary</h2>
+        <div class="discover-summary-item"><i data-lucide="target"></i><div><small>Target batch</small><strong id="discover-summary-target">200 leads</strong></div></div>
+        <div class="discover-summary-item"><i data-lucide="map-pin"></i><div><small>Target market</small><strong id="discover-summary-market">Choose a niche</strong><small id="discover-summary-region">United Kingdom</small></div></div>
+        <div class="discover-summary-item"><i data-lucide="layers"></i><div><small>Discovery method</small><strong id="discover-summary-source">Auto / free-first</strong></div></div>
+        <div class="discover-summary-item"><i data-lucide="database"></i><div><small>Master tracker</small><strong id="discover-summary-tracker">Checking snapshot...</strong></div></div>
+        <div class="discover-summary-gate"><h3>Quality gate</h3><div class="discover-gate-pill"><i data-lucide="shield-check"></i><div><strong id="discover-summary-mode">Fully enriched</strong><small id="discover-summary-mode-note">Strict, niche-specific contact verification</small></div></div></div>
+      </div>
+      <div class="card discover-expected"><h2>Expected output</h2><ul>
+        <li><i data-lucide="check-circle-2"></i><div><strong>Company</strong><small>Verified identity and business details</small></div></li>
+        <li><i data-lucide="check-circle-2"></i><div><strong>Decision maker</strong><small>Named owner, director or relevant head</small></div></li>
+        <li><i data-lucide="check-circle-2"></i><div><strong>Work contacts</strong><small>Separate routes where published</small></div></li>
+        <li><i data-lucide="check-circle-2"></i><div><strong>Social and hiring signals</strong><small>Only when attributable and available</small></div></li>
+        <li><i data-lucide="check-circle-2"></i><div><strong>Source evidence</strong><small>Source-backed verification and duplicate checks</small></div></li>
+      </ul></div>
+      <details class="card discover-quick"><summary><i data-lucide="zap"></i> Quick launch targets</summary><div class="quick-targets" id="quick-targets" style="max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;"></div></details>
+      <div id="ws-discover-inspector"><div class="card" id="active-job-card" style="margin:0;padding:20px;">
           <div class="card-header" style="padding:0 0 12px;border-bottom:1px solid var(--border);margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;">
             <h2 class="card-title" style="font-size:14px;font-weight:600;">
               <i data-lucide="loader" style="color:var(--cyan);width:16px;height:16px;display:inline-block;vertical-align:middle;margin-right:4px;"></i> Live research status
@@ -356,11 +342,11 @@
             </div>
             <div id="job-controls" style="display:flex;gap:6px;margin-top:14px;flex-wrap:wrap;"></div><div id="ws-job-evidence" class="ws-job-evidence"></div>
           </div>
-        </div>
-      </div>
-    </div>
-
-  </section>
+        </div></div>
+    </aside>
+  </div>
+  <div class="discover-footer"><div><i data-lucide="calendar-check"></i><span><strong>Source freshness</strong> <small>Public sources; verified fields depend on what is published.</small></span></div><div><i data-lucide="shield-check"></i><span><strong>Duplicate protection</strong> <small>Indexed tracker and existing records help prevent repeat leads.</small></span></div></div>
+</section>
 
   <section class="view" id="view-research-jobs"><div class="ws-hero"><div><div class="ws-eyebrow">BATCH OPERATIONS</div><h1>Research Jobs</h1><p>Live progress, source outcomes and qualification counts for every research batch.</p></div><div class="ws-actions"><button class="btn btn-primary" onclick="showView('scraper')"><i data-lucide="plus"></i> New research batch</button></div></div><div id="ws-jobs-summary" class="ws-jobs-summary"></div><div id="ws-job-inspector"></div>
     <!-- Research job history -->
@@ -992,12 +978,12 @@
 
 <script src="js/api.js?v=20261228-1"></script>
 <script src="js/app.js?v=20261230-v6c"></script>
-<script src="js/leads.js?v=20261230-v6"></script>
-<script src="js/scraper.js?v=20261230-v6b"></script>
+<script src="js/leads.js?v=20261230-master"></script>
+<script src="js/scraper.js?v=20261230-layout3"></script>
 <script src="js/outreach.js?v=20261217-2"></script>
 <script src="js/settings.js?v=20261228-1"></script>
 <script src="js/inbox.js?v=20261217-2"></script>
-<script src="js/workspace.js?v=20261230-v6c"></script>
+<script src="js/workspace.js?v=20261230-master"></script>
 <script src="js/branding.js?v=20261230-v1"></script>
 <!-- Initialize Lucide icons after all content is loaded -->
 <script>if(window.lucide) lucide.createIcons();</script>

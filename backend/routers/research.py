@@ -32,11 +32,19 @@ def niche_profiles(db: Session=Depends(get_db)):
 @router.get("/niches/metrics")
 def niche_metrics(db: Session=Depends(get_db)):
     from collections import Counter
+    from research.dashboard_quality import classify
+    from research.tracker_master import enabled as master_enabled, MASTER_SOURCE
+    master_mode=master_enabled(db)
     groups={}
-    for row in db.query(Lead.category,Lead.research_status,Lead.qualification_status,Lead.research_checks).all():
+    cols=(Lead.category,Lead.country,Lead.city,Lead.address,Lead.source,Lead.research_status,Lead.qualification_status,Lead.research_checks,Lead.decision_maker_name,Lead.decision_maker_title,Lead.decision_maker_email,Lead.decision_maker_phone,Lead.email,Lead.phone,Lead.website,Lead.business_name)
+    for row in db.query(*cols).yield_per(500):
         profile=get_profile(row.category)['name']
         counts=groups.setdefault(profile,Counter())
+        if master_mode and row.source!=MASTER_SOURCE:
+            counts['staging']+=1
+            continue
         counts['saved']+=1
+        tier=classify(row)['tier'];counts['dashboard_'+tier]+=1
         counts['completed']+=int(row.research_status=='completed')
         counts['qualified_v5']+=int(row.qualification_status=='qualified' and row.research_status=='completed' and '"version": 5' in (row.research_checks or ''))
         try:checks=json.loads(row.research_checks or '{}')

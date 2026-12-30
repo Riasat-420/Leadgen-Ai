@@ -15,6 +15,8 @@ from sqlalchemy import or_, and_, func
 
 from database import get_db, Lead, OutreachLog, SessionLocal
 from database import get_setting
+from research.dashboard_quality import classify as dashboard_classify
+from research.tracker_master import enabled as master_enabled, restrict as master_restrict
 from scrapers.website_checker import check_website, score_lead
 from ai.analyzer import analyze_lead, generate_messages
 
@@ -162,6 +164,7 @@ def _lead_to_dict(lead: Lead) -> dict:
         "source": lead.source,
         "scrape_job_id": lead.scrape_job_id,
         "qualification_status": lead.qualification_status or "needs_review",
+        "dashboard_quality": dashboard_classify(lead),
         "qualification_reason": lead.qualification_reason,
         "enrichment_data": json.loads(lead.enrichment_data) if lead.enrichment_data else None,
         "enrichment_confidence": lead.enrichment_confidence,
@@ -329,6 +332,8 @@ def list_leads(
     source: Optional[str] = Query(None),
     job_id: Optional[int] = Query(None),
     qualification_status: Optional[str] = Query(None),
+    dashboard_tier: Optional[str] = Query(None),
+    scope: Optional[str] = Query(None),
     research_status: Optional[str] = Query(None),
     hiring_status: Optional[str] = Query(None),
     sort_by: str = Query("created_at"),
@@ -337,6 +342,9 @@ def list_leads(
     page_size: int = Query(20, ge=1, le=100),
 ):
     q = db.query(Lead)
+    if scope and scope not in ('master','staging','all'):
+        raise HTTPException(400,'Invalid lead scope')
+    if scope and master_enabled(db):q=master_restrict(q,scope)
     if status:
         q = q.filter(Lead.status == status)
     if city:
@@ -380,6 +388,12 @@ def list_leads(
             | Lead.decision_maker_phone.ilike(f"%{search}%")
         )
 
+    if dashboard_tier:
+        if dashboard_tier not in ('qualified','fully_enriched','needs_review','rejected'):
+            raise HTTPException(400,'Invalid dashboard tier')
+        cols=(Lead.id,Lead.category,Lead.country,Lead.city,Lead.address,Lead.source,Lead.research_status,Lead.qualification_status,Lead.research_checks,Lead.decision_maker_name,Lead.decision_maker_title,Lead.decision_maker_email,Lead.decision_maker_phone,Lead.email,Lead.phone,Lead.website,Lead.business_name)
+        ids=[r.id for r in q.with_entities(*cols).yield_per(500) if dashboard_classify(r)['tier']==dashboard_tier]
+        q=q.filter(Lead.id.in_(ids))
     total = q.count()
     sort_columns = {
         "created_at": Lead.created_at,

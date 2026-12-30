@@ -22,6 +22,11 @@ const PLATFORM_COLORS = {
 
 // ── Load scraper view ─────────────────────────────────────
 async function loadScraper() {
+  setupDiscoverView();
+  updateDiscoverSummary();
+  const badge=document.getElementById("badge-leads");
+  if(badge && (!badge.textContent || badge.textContent==="0")) badge.textContent="...";
+  API.getLeads({scope:"master",page:1,page_size:1,research_status:"any"}).then(data=>{if(badge&&Number.isFinite(Number(data.total)))badge.textContent=Number(data.total).toLocaleString()}).catch(()=>{if(badge&&badge.textContent==="...")badge.textContent="-"})
   loadQuickTargets();
   loadJobs();
   loadNicheProfiles();
@@ -95,6 +100,7 @@ async function loadNicheProfiles() {
       if(!status||!input)return;
       const label=input.value.trim().toLowerCase();
       const policy=data.profiles.find(x=>x.name.toLowerCase()===label||(x.aliases||[]).some(a=>a.toLowerCase()===label));
+      discoverProfileChanged(policy,data.tracker_snapshot);
       const sources=(policy?.sources||[]).filter(x=>x.enabled&&x.detail_path).length+(policy?.contact_adapters||[]).length;
       status.textContent=(policy?.phone_policy==='one_attributed'?'One separately attributed work phone allowed':'Strict separate business + decision-maker phones')+' • '+sources+' enabled directory adapters • Free-first';
     };
@@ -118,6 +124,8 @@ function fillScrapeForm(category, city, country) {
   document.getElementById('scrape-country').value  = country;
   // Switch to Google Maps tab
   showScrapeTab('google_maps');
+  document.getElementById('scrape-category')?.dispatchEvent(new Event('input',{bubbles:true}));
+  updateDiscoverSummary();
 }
 
 function showScrapeTab() { document.getElementById('gm-form')?.style.removeProperty('display'); }
@@ -359,4 +367,55 @@ async function uploadTrackerExclusions(input) {
     loadNicheProfiles();
   } catch(e) { status.textContent=e.message; toast(e.message,'error'); }
   finally { input.disabled=false; input.value=''; }
+}
+
+// Discover Leads view: real controls and live summary, without altering the research engine.
+let discoverProfile=null,discoverTracker=null;
+const discoverSourceNames={auto:'Auto / free-first',contact_first:'Professional directories',local:'Local maps + company sites',nhs_ods:'NHS directory (UK dental / GP)',apify:'Apify / paid'};
+function discoverValue(id){return document.getElementById(id)?.value?.trim()||''}
+function discoverText(id,value){const e=document.getElementById(id);if(e)e.textContent=value}
+function setupDiscoverView(){
+ const view=document.getElementById('view-scraper');if(!view||view.dataset.discoverBound)return;
+ view.dataset.discoverBound='1';
+ view.addEventListener('input',e=>{if(['scrape-category','scrape-keywords','scrape-city','scrape-country','scrape-max'].includes(e.target.id))updateDiscoverSummary()});
+ view.addEventListener('change',e=>{
+  if(e.target.name==='discover-mode'){const select=document.getElementById('maps-mode');if(select)select.value=e.target.value;updateDiscoverSummary()}
+  if(e.target.id==='maps-provider'){updatePaidCapVisibility();updateDiscoverSummary()}
+ });
+ view.addEventListener('click',e=>{
+  const button=e.target.closest?.('[data-source]');if(!button||!view.contains(button))return;
+  const select=document.getElementById('maps-provider');if(!select)return;
+  select.value=button.dataset.source;select.dispatchEvent(new Event('change',{bubbles:true}));
+ });
+ updateDiscoverSummary();
+}
+function discoverProfileChanged(policy,snapshot){
+ if(policy!==undefined)discoverProfile=policy||null;
+ if(snapshot!==undefined)discoverTracker=snapshot||null;
+ updateDiscoverSummary()
+}
+function updateDiscoverSummary(){
+ const provider=discoverValue('maps-provider')||'auto',modeEl=document.getElementById('maps-mode');if(!modeEl)return;
+ const category=discoverValue('scrape-category'),keywords=discoverValue('scrape-keywords'),city=discoverValue('scrape-city'),country=discoverValue('scrape-country');
+ const matches=discoverProfile&&(discoverProfile.name.toLowerCase()===category.toLowerCase()||(discoverProfile.aliases||[]).some(a=>a.toLowerCase()===category.toLowerCase()));
+ const supported=!!(matches&&discoverProfile.enabled!==false&&(discoverProfile.contact_adapters||[]).some(a=>['exp','tle','hortons','avenue','kw'].includes(a)));
+ const sourceAllows=['auto','contact_first'].includes(provider),fallbackAllowed=supported&&sourceAllows;
+ const fallback=document.querySelector('input[name="discover-mode"][value="contact_qualified"]');
+ if(fallback)fallback.disabled=!fallbackAllowed;
+ if(modeEl.value==='contact_qualified'&&!fallbackAllowed)modeEl.value='qualified';
+ document.querySelectorAll('input[name="discover-mode"]').forEach(r=>r.checked=r.value===modeEl.value);
+ document.querySelectorAll('#view-scraper [data-source]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.source===provider)));
+ const max=discoverValue('scrape-max');discoverText('discover-summary-target',max?max+' leads':'Enter a batch size');
+ discoverText('discover-summary-market',category?(keywords?category+' / '+keywords:category):'Choose a niche');
+ discoverText('discover-summary-region',[city,country].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join(' · ')||'Choose a region');
+ discoverText('discover-summary-source',discoverSourceNames[provider]||provider);
+ const imported=discoverTracker?.imported_at&&Number.isFinite(Number(discoverTracker.records_read));
+ const trackerText=imported?Number(discoverTracker.records_read).toLocaleString()+' records indexed':'No dated snapshot';
+ discoverText('discover-summary-tracker',trackerText);discoverText('discover-tracker-short',trackerText);
+ const one=matches&&discoverProfile.phone_policy==='one_attributed';
+ const modeInfo={qualified:['Fully enriched',one?'Niche allows one attributed work phone; verify all other required fields':'Separate business and decision-maker work contacts'],contact_qualified:['Independent-owner fallback','Named work phone and email; strict contacts prioritized'],research:['Research only','Candidates retained for review, not counted as fully enriched']};
+ const info=modeInfo[modeEl.value]||modeInfo.qualified;
+ discoverText('discover-summary-mode',info[0]);discoverText('discover-summary-mode-note',info[1]);
+ discoverText('discover-mode-note',supported?(sourceAllows?'Contact-first supports named work-contact qualification for this niche.':'Switch to Auto or Professional directories to enable fallback.'):'Independent-owner fallback is available only for tested contact-first niche adapters; strict qualification and research-only are available.');
+ updatePaidCapVisibility()
 }

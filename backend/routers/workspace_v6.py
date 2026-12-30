@@ -11,7 +11,9 @@ from fastapi import APIRouter,Depends,HTTPException,Query
 from pydantic import BaseModel,Field
 from sqlalchemy.orm import Session
 from database import Lead,ScrapeJob,Setting,get_db
-from research.qualification import assess,valid_source
+from research.tracker_master import enabled as master_enabled, MASTER_SOURCE
+from research.qualification import assess,valid_source,UK
+from research.dashboard_quality import classify
 from research.contact_v6 import (contact_assess,SOURCES,NETWORKS,sources_for,person_keys)
 from research.niche_profiles import CONFIG_PATH,_validate,registry,get_profile,key,all_profiles
 import httpx
@@ -26,32 +28,39 @@ def parse(v):
     except (ValueError,TypeError):return {}
 def iso(v):return v.isoformat() if v else None
 def counts(db,days):
-    total=Counter({k:0 for k in ('discovered','contact_qualified','fully_enriched','needs_review','duplicate','blocked','rejected')})
+    total=Counter({k:0 for k in ('discovered','qualified','contact_qualified','fully_enriched','needs_review','duplicate','blocked','rejected','verified_contact','verified_full','saved_data_only','tracker_imported','other_sources','uk_records','outside_uk')})
+    master_mode=master_enabled(db)
+    total.update({'staging':0,'staging_qualified':0,'staging_fully_enriched':0,'staging_evidence_verified':0})
     today=dt.datetime.now(PKT).date()
-    daily={(today-dt.timedelta(days=i)).isoformat():Counter({'discovered':0,'contact_qualified':0,'fully_enriched':0}) for i in range(days)}
+    daily={(today-dt.timedelta(days=i)).isoformat():Counter({'discovered':0,'qualified':0,'contact_qualified':0,'fully_enriched':0,'contact_ready':0}) for i in range(days)}
     by_source=defaultdict(Counter)
-    cols=(Lead.id,Lead.created_at,Lead.category,Lead.country,Lead.research_status,Lead.qualification_status,Lead.research_checks,Lead.decision_maker_name,Lead.decision_maker_title,Lead.decision_maker_email,Lead.decision_maker_phone,Lead.email,Lead.phone,Lead.website,Lead.business_name)
+    cols=(Lead.id,Lead.created_at,Lead.category,Lead.country,Lead.city,Lead.address,Lead.source,Lead.research_status,Lead.qualification_status,Lead.research_checks,Lead.decision_maker_name,Lead.decision_maker_title,Lead.decision_maker_email,Lead.decision_maker_phone,Lead.email,Lead.phone,Lead.website,Lead.business_name)
     for row in db.query(*cols).yield_per(500):
-        checks=parse(row.research_checks)
-        duplicate=bool(checks.get('duplicate'))
-        state=row.qualification_status
-        # Count only currently evidenced and stored eligible statuses, not a
-        # legacy manually approved record or a stale changed field.
-        complete=row.research_status=='completed'
-        full=bool(complete and state=='qualified' and assess(row,checks)['status']=='qualified')
-        contact=bool(complete and state in ('qualified','contact_qualified') and contact_assess(row,checks)['status']=='contact_qualified')
-        if full:contact=True
-        total['discovered']+=1;total['fully_enriched']+=int(full);total['contact_qualified']+=int(contact)
-        total['needs_review']+=int(not (contact or state=='rejected'))
-        total['duplicate']+=int(duplicate);total['blocked']+=int(row.research_status=='blocked');total['rejected']+=int(state=='rejected')
+        checks=parse(row.research_checks);view=classify(row,checks)
+        tier=view['tier'];full=tier=='fully_enriched';qualified=tier=='qualified'
+        verified=view['evidence_verified'];verified_full=view['full_evidence_verified']
+        if master_mode and row.source!=MASTER_SOURCE:
+            total['staging']+=1;total['staging_qualified']+=int(qualified);total['staging_fully_enriched']+=int(full);total['staging_evidence_verified']+=int(verified)
+            adapter=checks.get('source_adapter')
+            if adapter in SOURCES:
+                by_source[adapter]['saved']+=1;by_source[adapter]['contact_qualified']+=int(verified);by_source[adapter]['fully_enriched']+=int(verified_full)
+            continue
+        total['discovered']+=1;total[tier]+=1
+        total['contact_qualified']+=int(verified);total['verified_contact']+=int(verified);total['verified_full']+=int(verified_full)
+        total['saved_data_only']+=int((qualified or full) and not verified)
+        total['duplicate']+=int(bool(checks.get('duplicate')));total['blocked']+=int(row.research_status=='blocked')
+        total['tracker_imported']+=int(row.source=='google_sheet_import');total['other_sources']+=int(row.source!='google_sheet_import')
+        uk=(row.country or '').strip().lower() in UK;total['uk_records']+=int(uk);total['outside_uk']+=int(not uk)
         if row.created_at:
             stamp=(row.created_at.replace(tzinfo=dt.timezone.utc) if row.created_at.tzinfo is None else row.created_at).astimezone(PKT).date().isoformat()
             if stamp in daily:
-                daily[stamp]['discovered']+=1;daily[stamp]['fully_enriched']+=int(full);daily[stamp]['contact_qualified']+=int(contact)
+                daily[stamp]['discovered']+=1;daily[stamp]['fully_enriched']+=int(full);daily[stamp]['qualified']+=int(qualified)
+                daily[stamp]['contact_ready']+=int(qualified or full);daily[stamp]['contact_qualified']+=int(verified)
         adapter=checks.get('source_adapter')
         if adapter in SOURCES:
-            by_source[adapter]['saved']+=1;by_source[adapter]['contact_qualified']+=int(contact);by_source[adapter]['fully_enriched']+=int(full)
+            by_source[adapter]['saved']+=1;by_source[adapter]['contact_qualified']+=int(verified);by_source[adapter]['fully_enriched']+=int(verified_full)
     return dict(total),[{'date':d,**data} for d,data in sorted(daily.items())],by_source
+
 
 def job_rows(db):
     rows=[]
@@ -96,9 +105,12 @@ def health():
 def overview(days:int=Query(7,ge=1,le=90),db:Session=Depends(get_db)):
     tot,daily,by_source=counts(db,days);jobs=job_rows(db)
     setting=db.query(Setting).filter_by(key='tracker_exclusion_metadata_v5').first()
-    return {'totals':tot,'daily':daily,'sources':source_rows(jobs,by_source),'jobs':jobs,'health':health(),
-            'tracker_snapshot':parse(setting.value) if setting else {},'period_days':days,'timezone':'Asia/Karachi',
-            'metric_note':'Saved leads, current evidence-backed qualification tiers; daily cohorts by creation date. Contact-qualified includes fully enriched. Duplicate and blocked counts may overlap review.'}
+    recon_path=Path(__file__).resolve().parents[2]/'outputs'/'tracker_reconciliation_current.json'
+    try:recon=parse(recon_path.read_text(encoding='utf8'))
+    except OSError:recon={}
+    return {'totals':tot,'daily':daily,'sources':source_rows(jobs,by_source),'jobs':jobs,'health':health(),'tracker_reconciliation':recon,
+            'tracker_snapshot':parse(setting.value) if setting else {},'master_mode':master_enabled(db),'period_days':days,'timezone':'Asia/Karachi',
+            'metric_note':'Saved-data tiers are mutually exclusive: Qualified, Fully Enriched, Needs Review, Rejected. Evidence-verified export counts are tracked separately. Daily cohorts use creation date. Duplicate and blocked counts are diagnostic.'}
 @router.get('/sources')
 def sources(db:Session=Depends(get_db)):
     _,_,by_source=counts(db,1)

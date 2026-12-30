@@ -66,7 +66,7 @@ async function loadQualificationQueue(page = 1) {
     const tier=document.getElementById('qualification-tier-filter')?.value||'needs_review';
     const label=document.getElementById('qualification-tier-filter')?.selectedOptions[0]?.textContent||'Needs review';
     document.getElementById('qualification-queue-title').textContent=label;
-    const data = await API.getLeads({ page, page_size: 20, job_id: document.getElementById('qualification-job-filter')?.value || '', qualification_status: tier, research_status: 'any', sort_by: 'created_at', sort_dir: 'desc' });
+    const data = await API.getLeads({ page, page_size: 20, job_id: document.getElementById('qualification-job-filter')?.value || '', dashboard_tier: tier, research_status: 'any', sort_by: 'created_at', sort_dir: 'desc' });
     if(tier==='needs_review')document.getElementById('qualification-tab-count').textContent = data.total;
     _qualificationRows = data.leads || [];
     document.getElementById('qualification-queue-count').textContent = `${data.total.toLocaleString()} leads`;
@@ -74,7 +74,7 @@ async function loadQualificationQueue(page = 1) {
     else body.innerHTML = _qualificationRows.map((lead, index) => {
       const dm = [lead.decision_maker_name, lead.decision_maker_title].filter(Boolean).join(' · ');
       const active = (_selectedQualificationLead?.id || _qualificationRows[0]?.id) === lead.id;
-      const issue = lead.qualification_reason || (!lead.decision_maker_name ? 'Decision maker needs verification' : 'Review public source evidence');
+      const issue = lead.dashboard_quality?.reason || lead.qualification_reason || (!lead.decision_maker_name ? 'Decision maker needs verification' : 'Review public source evidence');
       return `<button type="button" class="qualification-lead-card ${active ? 'active' : ''}" onclick="selectQualificationLead(${lead.id})"><span class="qualification-card-top"><strong>${esc(lead.business_name || 'Unnamed business')}</strong><span class="qualification-score">${Number.isFinite(Number(lead.lead_score)) ? `Score ${Math.round(Number(lead.lead_score))}` : 'Review'}</span></span><span class="qualification-card-meta">${esc([lead.city, lead.scrape_job_id ? `Batch #${lead.scrape_job_id}` : 'Imported'].filter(Boolean).join(' · '))}</span><span class="qualification-card-dm">${esc(dm || 'Decision maker not verified')}</span><span class="qualification-card-issue">${esc(issue)}</span><span class="qualification-card-bottom"><span><i class="qualification-dot ${lead.research_status === 'completed' ? 'done' : ''}"></i>${esc((lead.research_status || 'pending research').replaceAll('_',' '))}</span><i data-lucide="chevron-right"></i></span></button>`;
     }).join('');
     if (!_qualificationRows.some(row => row.id === _selectedQualificationLead?.id)) _selectedQualificationLead = _qualificationRows[0] || null;
@@ -102,8 +102,8 @@ function renderQualificationDetail(lead) {
   const field = (label, value, icon = 'circle-help', isHtml = false) => `<div class="qualification-info"><span class="qualification-info-icon"><i data-lucide="${icon}"></i></span><div><small>${label}</small><strong>${value ? (isHtml ? value : esc(value)) : '<span class="qualification-unverified">Not verified yet</span>'}</strong></div></div>`;
   const missing = [!evidencePresent('business_email') && 'business email', !evidencePresent('business_phone') && 'business phone', !evidencePresent('decision_maker_title') && 'decision-maker title', !evidencePresent('decision_maker_name') && 'decision-maker name', !evidencePresent('decision_maker_email') && 'decision-maker email', !evidencePresent('decision_maker_phone') && 'direct phone', !source && 'public source'].filter(Boolean);
   const evidenceCards = sources.length ? sources.map((url, index) => `<a class="qualification-evidence-card" href="${esc(url)}" target="_blank" rel="noopener"><strong>${index === 0 ? 'Public source' : `Source ${index + 1}`}</strong><span>${esc(url)}</span></a>`).join('') : '<div class="qualification-evidence-card empty"><strong>No public sources yet</strong><span>Run research to find and attach citations.</span></div>';
-  panel.innerHTML = `<header class="qualification-detail-head"><div><h2>${esc(lead.business_name || 'Unnamed business')}</h2><p>${esc([lead.city, lead.website, lead.scrape_job_id ? `Batch: ${lead.scrape_job_id}` : ''].filter(Boolean).join(' · ') || 'Business details')}</p></div><div class="qualification-header-actions"><span class="review-status"><i data-lucide="triangle-alert"></i> ${ready ? 'Fully enriched' : contactReady ? 'Contact-qualified' : missing.length ? 'Evidence incomplete' : 'Ready to review'}</span><button class="btn btn-primary" onclick="researchQueueLead(${lead.id}, this)"><i data-lucide="search-check"></i> Research</button><button class="btn btn-dark" ${ready ? '' : 'disabled title="Requires all six contact fields and verified company/niche/location evidence"'} onclick="qualifyQueueLead(${lead.id})"><i data-lucide="check"></i> Fully qualify</button><button class="btn btn-sm" onclick="qualifyQueueContact(${lead.id})" ${contactReady?'disabled':''}>Contact tier</button><button class="btn btn-sm" onclick="openLeadModal(${lead.id})">Details</button><button class="btn btn-danger-soft" onclick="rejectQueueLead(${lead.id})"><i data-lucide="x"></i> Reject</button></div></header>
-    <div class="qualification-detail-body">${missing.length ? `<div class="qualification-alert"><i data-lucide="triangle-alert"></i><div><strong>Missing or unverified contact evidence</strong><p>${esc(missing.join(', '))} ${missing.length === 1 ? 'has' : 'have'} no verified public citation. Confirm it from a source before qualifying this lead.</p></div></div>` : ''}
+  panel.innerHTML = `<header class="qualification-detail-head"><div><h2>${esc(lead.business_name || 'Unnamed business')}</h2><p>${esc([lead.city, lead.website, lead.scrape_job_id ? `Batch: ${lead.scrape_job_id}` : ''].filter(Boolean).join(' · ') || 'Business details')}</p></div><div class="qualification-header-actions"><span class="review-status"><i data-lucide="triangle-alert"></i> ${esc(wsLabel(lead.dashboard_quality?.tier||lead.qualification_status)) + (contactReady ? ' (evidence verified)' : ' (source check pending)')}</span><button class="btn btn-primary" onclick="researchQueueLead(${lead.id}, this)"><i data-lucide="search-check"></i> Research</button><button class="btn btn-dark" ${ready ? '' : 'disabled title="Requires all six contact fields and verified company/niche/location evidence"'} onclick="qualifyQueueLead(${lead.id})"><i data-lucide="check"></i> Fully qualify</button><button class="btn btn-sm" onclick="qualifyQueueContact(${lead.id})" ${contactReady?'disabled':''}>Contact tier</button><button class="btn btn-sm" onclick="openLeadModal(${lead.id})">Details</button><button class="btn btn-danger-soft" onclick="rejectQueueLead(${lead.id})"><i data-lucide="x"></i> Reject</button></div></header>
+    <div class="qualification-detail-body">${missing.length ? `<div class="qualification-alert"><i data-lucide="triangle-alert"></i><div><strong>Missing or unverified contact evidence</strong><p>${esc(missing.join(', '))} ${missing.length === 1 ? 'has' : 'have'} no verified public citation. Confirm from a public source before strict export. Dashboard tier is based on saved contact completeness.</p></div></div>` : ''}
     <div class="qualification-contact-grid"><section class="qualification-contact-card"><header><h3>Business Contact</h3><span class="evidence-state ${lead.website || lead.email || lead.phone ? 'verified' : ''}">${lead.website || lead.email || lead.phone ? 'Available' : 'Unverified'}</span></header><div>${field('Website',lead.website,'globe-2')}${field('Business Email',lead.email,'mail')}${field('Business Phone',lead.phone,'phone')}</div></section><section class="qualification-contact-card"><header><h3>Decision Maker</h3><span class="evidence-state ${contactReady ? 'verified' : ''}">${contactReady ? 'Verified' : 'Unverified'}</span></header><div>${field('Name & Role',[lead.decision_maker_name,lead.decision_maker_title].filter(Boolean).join(' — '),'user-round')}${field('Decision-maker Email',lead.decision_maker_email,'mail')}${field('Decision-maker Phone',lead.decision_maker_phone,'phone')}${field('LinkedIn',lead.linkedin_profile ? `<a href="${esc(lead.linkedin_profile)}" target="_blank" rel="noopener">Open profile ↗</a>` : '', 'linkedin', true)}</div></section></div>
     <section class="qualification-section qualification-sources"><h3>Public Source Links</h3><div class="qualification-evidence-grid">${evidenceCards}${lead.hiring_status ? `<div class="qualification-evidence-card"><strong>Hiring signal</strong><span>${esc(lead.hiring_status)}</span></div>` : ''}</div></section>
     <section class="qualification-section qualification-notes"><label for="qualification-note-${lead.id}">Qualification Reason &amp; Research Notes</label><textarea class="qualification-note" id="qualification-note-${lead.id}" data-lead-id="${lead.id}" placeholder="Add useful business model details or context that helps a caller pitch better">${esc(lead.notes || lead.qualification_reason || '')}</textarea></section></div>`;
@@ -273,7 +273,7 @@ function startPollingLead(leadId) {
 async function loadLeads(page = 1) {
   if (!_qualificationCountLoaded) {
     _qualificationCountLoaded = true;
-    API.getLeads({page:1,page_size:1,qualification_status:'needs_review',research_status:'any'})
+    API.getLeads({page:1,page_size:1,dashboard_tier:'needs_review',research_status:'any'})
       .then(data => { const count = document.getElementById('qualification-tab-count'); if (count) count.textContent = data.total; })
       .catch(error => console.warn('Could not load qualification count', error));
   }
@@ -294,7 +294,8 @@ async function loadLeads(page = 1) {
     search:    document.getElementById('lead-search')?.value   || '',
     source:    document.getElementById('filter-source')?.value   || '',
     job_id:    document.getElementById('filter-job')?.value      || '',
-    qualification_status: document.getElementById('filter-qualification')?.value || '',
+    dashboard_tier: document.getElementById('filter-qualification')?.value || '',
+    scope: document.getElementById('filter-job')?.value ? 'all' : (document.getElementById('filter-scope')?.value || 'master'),
     research_status:'any',
     sort_by,
     sort_dir,
@@ -308,7 +309,7 @@ async function loadLeads(page = 1) {
     _leadsTotal = data.total;
 
     document.getElementById('leads-count').textContent = data.total;
-    document.getElementById('badge-leads').textContent = data.total;
+    if(params.scope==='master'&&!['status','city','category','hiring_status','min_score','search','source','job_id','dashboard_tier'].some(k=>params[k])) document.getElementById('badge-leads').textContent = data.total;
     const allTabCount = document.getElementById('all-tab-count');
     if (allTabCount) allTabCount.textContent = data.total;
 
@@ -340,7 +341,7 @@ async function loadLeads(page = 1) {
         <td><span style="font-size:12px;font-weight:500;word-break:break-all">${esc(lead.decision_maker_email || '-')}</span></td>
         <td>${esc(lead.decision_maker_phone || '-')}</td>
         <td>${websiteLink(lead.website)}</td>
-        <td>${wsStatus(lead.qualification_status,wsLabel(lead.qualification_status))}<small style="display:block;color:var(--text-3);font-size:10px;margin-top:3px">${esc(lead.research_status || '')}</small></td>
+        <td>${wsStatus(lead.dashboard_quality?.tier||lead.qualification_status,wsLabel(lead.dashboard_quality?.tier||lead.qualification_status))}<small style="display:block;color:var(--text-3);font-size:10px;margin-top:3px">${esc(lead.research_status || '')}</small></td>
         <td>
           <div class="action-group">
             <button class="btn-icon" title="View Details" onclick="openLeadModal(${lead.id})"><i data-lucide="eye" style="width:14px;height:14px;display:inline-block;vertical-align:middle"></i></button>
