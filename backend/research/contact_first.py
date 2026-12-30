@@ -59,7 +59,7 @@ async def run_async(job_id, *, searcher=None, fetcher=None):
                 lead=Lead(business_name=rec['name'],website=rec['website'],category=category,city=city,country=country,
                           source='contact_first',scrape_job_id=job_id,research_status='pending',qualification_status='needs_review',
                           status='researching',source_urls=rec['source'],
-                          research_checks=json.dumps({'directory_seed':rec['source']}))
+                          research_checks=json.dumps({'directory_seed':rec['source'],'directory_seed_record':rec}))
                 db.add(lead);names.add(company_key(rec['name']));domains.add(host(rec['website']))
             db.flush()
             ids=[x.id for x in db.query(Lead.id).filter_by(scrape_job_id=job_id).all()]

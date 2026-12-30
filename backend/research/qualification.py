@@ -199,7 +199,11 @@ def assess(lead, checks):
     phone_policy=policy.get("phone_policy","dual")
     def proven(key):
         value=fields[key]; item=evidence.get(key,{})
-        return bool(value and str(value).strip().casefold()==str(item.get("value") or "").strip().casefold() and valid_source(item.get("source_url")))
+        match=bool(value and str(value).strip().casefold()==str(item.get("value") or "").strip().casefold() and valid_source(item.get("source_url")))
+        if match and checks.get('independent_contact'):
+            from research.contact_v6 import evidence_fresh
+            match=evidence_fresh(item)
+        return match
     required=list(fields)
     # Ecommerce still requires named, evidenced role, named work email and
     # business email. One explicitly attributed direct work number suffices;
@@ -219,6 +223,7 @@ def assess(lead, checks):
         if not checks.get("fit",{}).get(field): reasons.append(why)
     if not checks.get("website",{}).get("pages"): reasons.append("Official website not researched")
     if checks.get("pipeline",{}).get("status")=="failed": reasons.append("Research failed")
+    if checks.get("refresh",{}).get("status")=="needs_review":reasons.append("Original contact source could not be reconfirmed")
     if checks.get("duplicate"): reasons.append("Duplicate business")
     score=round(100*(complete+sum(int(bool(checks.get("fit",{}).get(k))) for k in ("identity","niche","geography")))/(len(required)+3))
     return {"status":"qualified" if not reasons else "needs_review","score":score,"reasons":reasons or ["All required contact fields, company identity, niche and location verified"],"version":QUALIFICATION_VERSION,"profile":policy['name'],"phone_policy":phone_policy}
@@ -244,6 +249,7 @@ def tracker_exclusions(rows):
     idx_email=find("businessemail","companyemail","email")
     idx_dm_email=find("decisionmakeremail","decisionmakerworkemail")
     idx_dm_phone=find("decisionmakerphone","decisionmakerworkphone","decisionmakermobile")
+    idx_dm_name=find("decisionmakername","decisionmaker","ownername")
     if idx_name is None or (idx_website is None and idx_phone is None): return set(),0
     out=set(); count=0
     for cells in rows:
@@ -252,5 +258,12 @@ def tracker_exclusions(rows):
         name=value(idx_name)
         if not name: continue
         out.update(exclusion_keys(name,value(idx_website),value(idx_phone),business_email=value(idx_email),decision_email=value(idx_dm_email),decision_phone=value(idx_dm_phone)))
+        from hashlib import sha256
+        person=norm(value(idx_dm_name))
+        if person:out.add(sha256(f"person:{person}".encode()).hexdigest())
+        for contact in (value(idx_email),value(idx_dm_email)):
+            e=email(contact)
+            if e.endswith("@expuk.com"):out.add(sha256(("email:"+e.replace("@expuk.com","@exp.uk.com")).encode()).hexdigest())
+            if e.endswith("@exp.uk.com"):out.add(sha256(("email:"+e.replace("@exp.uk.com","@expuk.com")).encode()).hexdigest())
         count+=1
     return out,count

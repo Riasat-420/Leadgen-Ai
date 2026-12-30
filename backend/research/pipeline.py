@@ -222,6 +222,46 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
     # Only value-matching, source-backed prior manual evidence is reusable.
     try:prior=json.loads(lead.research_checks or '{}')
     except (TypeError,ValueError):prior={}
+    if isinstance(prior,dict) and prior.get('version')==6 and prior.get('independent_contact'):
+        from research.contact_v6 import contact_assess,refresh_contact_card,build_checks,existing_keys,evidence_fresh
+        from research.contact_v6_job import tracker,enhance
+        rec=await refresh_contact_card(lead,prior)
+        if not rec:
+            # Unavailable or ambiguous source: keep the previous professional
+            # contact fields and evidence for review, never erase them.
+            prior['refresh']={'status':'needs_review','reason':'Original public contact card could not be reconfirmed'}
+            prior['new_export_eligible']=False
+            lead.qualification_status='needs_review';lead.qualification_reason=prior['refresh']['reason']
+            lead.research_checks=json.dumps(prior,ensure_ascii=False);lead.research_status='completed';db.commit()
+            return {'status':'completed','checks':prior}
+        checks=build_checks(rec,lead.category,prior.get('fit',{}).get('requested_city','UK'),lead.country or 'UK')
+        await enhance(rec,checks)
+        old_values={k:getattr(lead,k,None) for k in ('email','phone','decision_maker_name','decision_maker_title','decision_maker_email','decision_maker_phone','linkedin_profile','website')}
+        for field in ('decision_maker_name','decision_maker_title','decision_maker_email','decision_maker_phone'):
+            setattr(lead,field,rec[field])
+        for k,field in (('business_email','email'),('business_phone','phone')):
+            if rec.get(k):setattr(lead,field,rec[k])
+            elif getattr(lead,field,None):
+                item=prior.get('contact_evidence',{}).get(k,{})
+                if evidence_fresh(item) and item.get('value')==getattr(lead,field,None):checks['contact_evidence'][k]=item
+        if rec['socials']:lead.linkedin_profile='\n'.join(rec['socials'])
+        if rec.get('website'):lead.website=rec['website']
+        # The original caller notes, statuses and hiring records stay intact.
+        checks['hiring_signals']=prior.get('hiring_signals',{'status':'not_checked','results':[]})
+        if existing_keys(lead)&tracker(db):checks['duplicate']={'source':'master tracker / prior batches'}
+        keys=existing_keys(lead)
+        for other in db.query(Lead.id,Lead.business_name,Lead.decision_maker_name,Lead.decision_maker_email,Lead.decision_maker_phone,Lead.email,Lead.phone).filter(Lead.id!=lead.id).all():
+            if keys&existing_keys(other):checks['duplicate']={'existing_lead_id':other.id};break
+        result=contact_assess(lead,checks);full=assess(lead,checks)
+        checks['contact_quality_v6']=contact_assess(lead,{**checks,'duplicate':None});checks['new_export_eligible']=result['status']=='contact_qualified';checks['qualification']=full
+        changes=[{'field':k,'before':v,'after':getattr(lead,k,None),'reason':'reconfirmed public source'} for k,v in old_values.items() if v!=getattr(lead,k,None)]
+        checks['field_history']=(prior.get('field_history',[])+changes)[-100:]
+        checks['refresh']={'status':'verified','checked_at':datetime.datetime.now(datetime.timezone.utc).isoformat()}
+        lead.qualification_status='qualified' if full['status']=='qualified' and result['status']=='contact_qualified' else result['status']
+        lead.qualification_reason='; '.join(full['reasons'] if lead.qualification_status=='qualified' else result['reasons'])
+        _append_sources(lead,[x['source_url'] for x in checks['contact_evidence'].values()]);lead.research_completed_at=datetime.datetime.utcnow()
+        lead.research_checks=json.dumps(checks,ensure_ascii=False);lead.research_status='completed';db.commit()
+        return {'status':'completed','checks':checks}
     manual=prior.get('manual_enrichment') if isinstance(prior,dict) else None
     old_values={k:getattr(lead,k,None) for k in ('email','phone','decision_maker_name','decision_maker_title','decision_maker_email','decision_maker_phone','linkedin_profile')}
 
@@ -256,6 +296,7 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
         if not requested_country or str(requested_country).casefold() in {'unknown','global','remote'}:requested_country=policy.get('country','UK')
         checks['niche_profile']={'name':policy['name'],'phone_policy':policy['phone_policy'],'country':requested_country}
         if isinstance(prior,dict) and prior.get('directory_seed'):checks['directory_seed']=prior['directory_seed']
+        if isinstance(prior,dict) and prior.get('directory_seed_record'):checks['directory_seed_record']=prior['directory_seed_record']
         if not lead.category and requested_category: lead.category=requested_category
         if not lead.city and requested_city: lead.city=requested_city
         if not lead.country or str(lead.country).casefold() in {"unknown","global","remote"}: lead.country=requested_country
@@ -412,8 +453,8 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
         # A refresh must not wipe independently sourced evidence from an
         # earlier manual sync. Reuse only exact still-matching values; avoid
         # combining one person's verified contacts with another person's name.
-        if isinstance(manual,dict):
-            checks['manual_enrichment']=manual
+        if isinstance(manual,dict) or (isinstance(prior,dict) and prior.get('contact_evidence')):
+            if isinstance(manual,dict):checks['manual_enrichment']=manual
             previous_evidence=prior.get('contact_evidence',{})
             mapping={'business_email':'email','business_phone':'phone','decision_maker_name':'decision_maker_name','decision_maker_title':'decision_maker_title','decision_maker_email':'decision_maker_email','decision_maker_phone':'decision_maker_phone'}
             from research.qualification import valid_source
@@ -445,6 +486,10 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
         if all(checks['fit'].get(k) for k in ('identity','niche','geography')) and not all((lead.decision_maker_name,lead.decision_maker_email,lead.decision_maker_phone)):
             try:directory=await asyncio.wait_for(lookup_directory_contacts(lead,requested_category,searcher,seed_url=prior.get('directory_seed') if isinstance(prior,dict) else None,verified_person={'name':lead.decision_maker_name,'title':lead.decision_maker_title} if checks['contact_evidence'].get('decision_maker_name') and checks['contact_evidence'].get('decision_maker_title') else None),timeout=55)
             except Exception as exc:directory={'status':'unavailable','matches':[],'pages_checked':0,'errors':[{'error':type(exc).__name__}],'paid':False}
+            seed=checks.get('directory_seed_record')
+            if isinstance(seed,dict) and host(seed.get('website'))==host(lead.website) and company_match(lead.business_name,seed.get('name','')) and any(m.get('source')==seed.get('source') for m in directory.get('matches',[])):
+                # Only retain the seed if the original directory was freshly matched.
+                checks['directory_seed_used']=True
             changed=apply_directory_contacts(lead,checks,directory)
             checks['directory_research']={'status':directory['status'],'pages_checked':directory['pages_checked'],'errors':directory['errors'],'new_fields':changed,'paid':False}
             for item in checks['contact_evidence'].values():
@@ -482,9 +527,14 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
         _pitch_notes(lead, checks)
 
         _append_sources(lead, source_urls)
+        from research.contact_v6 import contact_assess
+        checks['contact_quality_v6'] = contact_assess(lead,{**checks,'duplicate':None})
+        checks['new_export_eligible'] = contact_assess(lead,checks)['status']=='contact_qualified'
         checks['contact_quality'] = assess(lead,{**checks,'duplicate':None})
         checks['qualification'] = _auto_qualify(lead, checks, qualified_mode)
-        checks['run_metrics']={'elapsed_seconds':round(time.monotonic()-started,2),'paid':False,'revision':5}
+        checks['field_changes']=[{'field':key,'before':old,'after':getattr(lead,key,None),'reason':'new source-backed value or unverified prior value moved to audit'} for key,old in old_values.items() if old!=getattr(lead,key,None)]
+        checks['field_history']=(prior.get('field_history',[]) + checks['field_changes'])[-100:] if isinstance(prior,dict) else checks['field_changes']
+        checks['run_metrics']={'elapsed_seconds':round(time.monotonic()-started,2),'paid':False,'revision':6}
         lead.research_checks = json.dumps(_json_safe(checks), ensure_ascii=False)
         required_failed = (
             (RESEARCH_GATE_REQUIRE_WEBSITE and checks['website'].get('status') in {'failed', 'no_website'})

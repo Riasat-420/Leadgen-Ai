@@ -11,7 +11,7 @@ from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query, UploadFile, File
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
-from sqlalchemy import or_, and_
+from sqlalchemy import or_, and_, func
 
 from database import get_db, Lead, OutreachLog, SessionLocal
 from database import get_setting
@@ -90,7 +90,7 @@ class LeadSheetUpdate(BaseModel):
 
 @router.patch("/{lead_id}/qualification")
 def update_qualification(lead_id: int, update: QualificationUpdate, db: Session = Depends(get_db)):
-    if update.status not in {"needs_review", "qualified", "rejected"}:
+    if update.status not in {"needs_review", "qualified", "contact_qualified", "rejected"}:
         raise HTTPException(status_code=400, detail="Invalid qualification status")
     lead = db.query(Lead).filter(Lead.id == lead_id).first()
     if not lead:
@@ -101,6 +101,10 @@ def update_qualification(lead_id: int, update: QualificationUpdate, db: Session 
         result=assess(lead,checks)
         if lead.research_status!='completed' or result['status']!='qualified':
             raise HTTPException(400, 'Qualification requires verified evidence: '+'; '.join(result['reasons']))
+    if update.status == "contact_qualified":
+        from research.contact_v6 import contact_assess
+        result=contact_assess(lead,json.loads(lead.research_checks or "{}"))
+        if lead.research_status!="completed" or result["status"]!="contact_qualified":raise HTTPException(400,"Verified decision-maker contact required: "+"; ".join(result["reasons"]))
     lead.qualification_status = update.status
     lead.qualification_reason = (update.reason or "").strip() or None
     db.commit()
@@ -125,6 +129,8 @@ def update_lead_sheet_row(lead_id: int, update: LeadSheetUpdate, db: Session = D
     if set(changes)&{'business_name','website','email','phone','decision_maker_name','decision_maker_title','decision_maker_email','decision_maker_phone'}:
         lead.qualification_status='needs_review'
         lead.qualification_reason='Contact edited; repeat evidence verification before qualifying.'
+        if set(changes)&{'business_name','website'}:
+            checks=json.loads(lead.research_checks or '{}');checks.setdefault('fit',{})['identity']=False;lead.research_checks=json.dumps(checks)
     db.commit()
     db.refresh(lead)
     return _lead_to_dict(lead)
@@ -324,6 +330,7 @@ def list_leads(
     job_id: Optional[int] = Query(None),
     qualification_status: Optional[str] = Query(None),
     research_status: Optional[str] = Query(None),
+    hiring_status: Optional[str] = Query(None),
     sort_by: str = Query("created_at"),
     sort_dir: str = Query("desc"),
     page: int = Query(1, ge=1),
@@ -342,10 +349,16 @@ def list_leads(
         q = q.filter(Lead.source == source)
     if job_id is not None:
         q = q.filter(Lead.scrape_job_id == job_id)
+    if hiring_status:
+        status_key=hiring_status.strip().casefold()
+        if status_key not in ("hiring","not hiring","unknown"):raise HTTPException(400,"Invalid hiring status")
+        q=q.filter(func.lower(func.coalesce(Lead.hiring_status,"Unknown"))==status_key)
     if qualification_status:
         v2=Lead.research_checks.like('%"version": 5%')
         if qualification_status=='qualified':
             q=q.filter(Lead.qualification_status=='qualified',v2,Lead.research_status=='completed')
+        elif qualification_status=='contact_qualified':
+            q=q.filter(Lead.qualification_status.in_(['qualified','contact_qualified']),Lead.research_checks.like('%"version": 6%'),Lead.research_status=='completed')
         elif qualification_status=='needs_review':
             q=q.filter(or_(Lead.qualification_status=='needs_review',
                            and_(Lead.qualification_status=='qualified',or_(Lead.research_checks.is_(None),~v2))))
@@ -361,6 +374,10 @@ def list_leads(
             Lead.business_name.ilike(f"%{search}%")
             | Lead.address.ilike(f"%{search}%")
             | Lead.email.ilike(f"%{search}%")
+            | Lead.decision_maker_name.ilike(f"%{search}%")
+            | Lead.decision_maker_email.ilike(f"%{search}%")
+            | Lead.phone.ilike(f"%{search}%")
+            | Lead.decision_maker_phone.ilike(f"%{search}%")
         )
 
     total = q.count()

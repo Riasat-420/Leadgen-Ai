@@ -61,11 +61,11 @@ def request(token, path, method="GET", timeout=15, **kwargs):
     raise HTTPException(503, detail)
 
 
-def launch(query, country, limit):
+def launch(query, country, limit, max_charge_usd):
     token, _ = credentials()
     location = "" if not country or country == "Unknown" else ", " + country
     result = request(token, "acts/compass~crawler-google-places/runs", "POST",
-                     params={"timeout": 300}, json={"searchStringsArray": [query + location],
+                     params={"timeout":300,"maxTotalChargeUsd":max_charge_usd,"maxItems":limit,"restartOnError":False}, json={"searchStringsArray": [query + location],
                      "maxCrawledPlacesPerSearch": limit, "language": "en",
                      "scrapePlaceDetailPage": False})
     run = result.get("data", {})

@@ -33,13 +33,14 @@ router = APIRouter(prefix="/api/scrape", tags=["scraper"])
 
 class ScrapeRequest(BaseModel):
     provider: Literal["local", "apify", "auto", "nhs_ods", "contact_first"] = "auto"
-    mode: Literal["qualified", "research"] = "qualified"
+    mode: Literal["qualified", "contact_qualified", "research"] = "qualified"
     category: str = Field(min_length=1, max_length=200)
     city: str = Field(min_length=1, max_length=200)
     country: str = Field(default='Unknown', max_length=120)
     keywords: str = Field(default='', max_length=400)
     max_results: int = Field(default=150, ge=1, le=200)
     allow_paid: bool = False
+    max_charge_usd: Optional[float] = Field(default=None,ge=0.01,le=25)
     batch_size: Optional[int] = Field(default=None, ge=1, le=200)
 
 
@@ -65,6 +66,8 @@ def _job_to_dict(job: ScrapeJob) -> dict:
         "leads_found": job.leads_found,
         "leads_scraped": job.leads_scraped,
         "qualified_count": payload.get('qualified_count'),
+        "contact_qualified_count": payload.get("contact_qualified_count"),
+        "coverage": payload.get("coverage"), "source_metrics":payload.get("source_metrics"), "elapsed_seconds":payload.get("elapsed_seconds"),
         "eligible_candidates": payload.get('eligible_candidates'),
         "foreign_skipped": payload.get('foreign_skipped'),
         "duplicate_skipped": payload.get('duplicate_skipped'),
@@ -106,6 +109,17 @@ def start_scrape(req: ScrapeRequest, background_tasks: BackgroundTasks,
     query = f"{req.category} {req.keywords} in {req.city}" if req.keywords else f"{req.category} in {req.city}"
 
     limit = req.batch_size or req.max_results or DEFAULT_MAX_RESULTS
+    if req.mode == 'contact_qualified' and req.provider not in ('contact_first','auto'):
+        raise HTTPException(400,'Contact-qualified mode uses approved contact-first directory adapters.')
+    if req.provider in ('contact_first','auto'):
+        from research.contact_v6 import sources_for
+        if sources_for(req.category):
+            from research.contact_v6_job import run as run_v6
+            country=req.country if req.country not in ('','Unknown') else 'UK'
+            job=ScrapeJob(query=f'[V6 Contact-first] {query}',city=req.city,category=req.category,country=country,status='pending',task_payload=json.dumps({'provider':'contact_first_v6','limit':limit,'mode':req.mode,'paid':False}))
+            db.add(job);db.commit();db.refresh(job);background_tasks.add_task(run_v6,job.id)
+            return {'job_id':job.id,'mode':req.mode,'message':'V6 official contact-first research started; separate full and contact tiers, no paid credits.'}
+        if req.mode=='contact_qualified':raise HTTPException(400,'No tested v6 independent-contact adapter for this niche yet. Use complete qualification.')
     if req.provider == 'contact_first':
         from research.niche_profiles import get_profile
         from research.contact_first import run
@@ -141,15 +155,17 @@ def start_scrape(req: ScrapeRequest, background_tasks: BackgroundTasks,
     if req.provider == "apify":
         if not req.allow_paid:
             raise HTTPException(400, "Apify may incur charges. Explicit paid-run approval is required.")
+        if req.max_charge_usd is None:
+            raise HTTPException(400,"Enter and approve a maximum USD cost before starting Apify.")
         if not 1 <= limit <= 100 or not req.city.strip() or not req.category.strip():
             raise HTTPException(400, "Provide a category, city and 1–100 results.")
         try:
-            token, run_id = apify_maps.launch(query, req.country, limit)
+            token, run_id = apify_maps.launch(query, req.country, limit, req.max_charge_usd)
         except HTTPException:
             raise
         job = ScrapeJob(query=f"[Apify {run_id}] {query}", city=req.city,
                         category=req.category, country=req.country, status="running",
-                        task_payload=json.dumps({'provider':'apify','run_id':run_id,'limit':limit,'mode':req.mode}),
+                        task_payload=json.dumps({'provider':'apify','run_id':run_id,'limit':limit,'mode':req.mode,'budget_usd':req.max_charge_usd,'paid':True}),
                         started_at=datetime.datetime.utcnow())
         try:
             db.add(job)
@@ -192,6 +208,9 @@ def recover_jobs():
                 payload=json.loads(job.task_payload or '{}')
                 if payload.get('provider')=='nhs_ods':
                     from scrapers.nhs_directory import run
+                    threading.Thread(target=run,args=(job.id,),daemon=True).start()
+                elif payload.get('provider')=='contact_first_v6':
+                    from research.contact_v6_job import run
                     threading.Thread(target=run,args=(job.id,),daemon=True).start()
                 elif payload.get('provider')=='contact_first':
                     from research.contact_first import run
@@ -365,34 +384,49 @@ def delete_job(job_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/{job_id}/export")
-def export_job(job_id: int, db: Session = Depends(get_db), file_format: Literal['xlsx','csv']='csv'):
+def export_job(job_id: int, db: Session = Depends(get_db), file_format: Literal['xlsx','csv']='csv', tier: Literal['job','full','contact']='job'):
     job = _get_job_or_404(job_id, db)
     leads = (db.query(Lead).filter(Lead.scrape_job_id == job_id)
              .order_by(Lead.created_at.asc(), Lead.id.asc()).all())
     payload=json.loads(job.task_payload or '{}')
-    strict=payload.get('mode')=='qualified'
+    strict=tier=='full' or (tier=='job' and payload.get('mode')=='qualified')
+    contact_only=tier=='contact' or (tier=='job' and payload.get('mode')=='contact_qualified')
+    v6=payload.get('provider')=='contact_first_v6'
     headers = [
         "Company Name", "Company Website", "Business Email", "Business Phone",
         "Decision-maker Name", "Decision-maker Job Title", "Decision-maker Email",
         "Decision-maker Phone", "Caller Name", "Remarks", "LinkedIn Profile", "Note",
-        "Hiring Status (Hiring / Not Hiring / Unknown)", "Column 13", "Column 14",
+        "Hiring Status (Hiring / Not Hiring / Unknown)", "Column 14", "Column 15",
     ]
-    if strict: headers=headers[:13]
     stream = io.StringIO()
     writer = csv.DictWriter(stream, fieldnames=headers)
     writer.writeheader()
     rows=[headers]
     audit=[["Company Name","Field","Value","Public source"]]
     seen=set()
+    from research.contact_v6_job import tracker
+    exclusion_index=tracker(db) if strict or contact_only else set()
     for lead in leads:
         existing_note = lead.notes
         try:
             checks = json.loads(lead.research_checks or '{}')
         except (TypeError, ValueError):
             checks = {}
-        if strict:
+        if contact_only or (strict and v6):
+            from research.contact_v6 import contact_assess,person_keys
+            if lead.research_status!='completed' or lead.qualification_status not in ('qualified','contact_qualified') or contact_assess(lead,checks)['status']!='contact_qualified':continue
+            if strict and (lead.qualification_status!='qualified' or assess(lead,checks)['status']!='qualified'):continue
+            keys=person_keys(lead.decision_maker_name,lead.decision_maker_email,lead.decision_maker_phone)
+            if keys & (seen|exclusion_index):continue
+            seen.update(keys)
+            if len(rows)-1>=int(payload.get('limit') or 200):break
+            for field,item in checks.get('contact_evidence',{}).items():audit.append([lead.business_name,field,item.get('value'),item.get('source_url')])
+        elif strict:
             if lead.research_status!='completed' or lead.qualification_status!='qualified' or assess(lead,checks)['status']!='qualified':
                 continue
+            from research.qualification import exclusion_keys
+            excluded=exclusion_keys(lead.business_name,lead.website,lead.phone,lead.country or 'UK',business_email=lead.email,decision_email=lead.decision_maker_email,decision_phone=lead.decision_maker_phone)
+            if excluded & exclusion_index:continue
             key=host(lead.website) or company_key(lead.business_name)
             if key in seen: continue
             seen.add(key)
@@ -403,9 +437,7 @@ def export_job(job_id: int, db: Session = Depends(get_db), file_format: Literal[
             analysis = json.loads(lead.enrichment_data or '{}')
         except (TypeError, ValueError):
             analysis = {}
-        _pitch_notes(lead, checks, analysis)
-        if lead.notes != existing_note:
-            db.add(lead)
+        # Export is read-only: use stored caller notes, do not rewrite leads.
         row={
             "Company Name": lead.business_name or "",
             "Company Website": lead.website or "",
@@ -422,17 +454,16 @@ def export_job(job_id: int, db: Session = Depends(get_db), file_format: Literal[
             "Hiring Status (Hiring / Not Hiring / Unknown)": lead.hiring_status or "Unknown",
             "Column 13": "",
             "Column 14": "",
+            "Column 15": "",
         }
         row={h:row[h] for h in headers}
         rows.append([row[h] for h in headers])
         # CSV remains an optional compatibility export. Protect spreadsheet
         # clients from formula injection; XLSX cells are always literal text.
         writer.writerow({k:("'"+v if isinstance(v,str) and v[:1] in ('=','+','-','@','\t','\r') else v) for k,v in row.items()})
-    if db.dirty:
-        db.commit()
     if file_format=='xlsx':
-        sheets=[("Qualified leads" if strict else "Research candidates",rows)]
-        if strict: sheets.append(("Source evidence",audit))
+        sheets=[("Contact-qualified" if contact_only else "Qualified leads" if strict else "Research candidates",rows)]
+        if strict or contact_only: sheets.append(("Source evidence",audit))
         return StreamingResponse(iter([workbook(sheets)]),media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                  headers={"Content-Disposition":f"attachment; filename=leadgen_job_{job_id}.xlsx"})
     filename = f"leadgen_job_{job_id}.csv"

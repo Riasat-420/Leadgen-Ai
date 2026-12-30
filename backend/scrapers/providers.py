@@ -31,14 +31,14 @@ def provider_status() -> list[dict]:
     ]
 
 
-async def firecrawl_scrape(url: str) -> dict:
+async def firecrawl_scrape(url: str, *, max_pages: int=9, request_timeout: float=15) -> dict:
     if not FIRECRAWL_API_KEY and not FIRECRAWL_LOCAL:
         raise RuntimeError("FIRECRAWL_API_KEY is not configured")
     headers = {"Content-Type": "application/json"}
     if FIRECRAWL_API_KEY and not FIRECRAWL_LOCAL:
         headers["Authorization"] = f"Bearer {FIRECRAWL_API_KEY}"
     payload = {"url": url, "formats": ["markdown", "html"], "onlyMainContent": False}
-    async with httpx.AsyncClient(timeout=15,
+    async with httpx.AsyncClient(timeout=request_timeout,
                                  proxy=(SCRAPE_PROXY or None) if not FIRECRAWL_LOCAL else None) as client:
         route = "/v2/scrape" if FIRECRAWL_LOCAL else "/v1/scrape"
         async def scrape_page(target: str):
@@ -70,7 +70,7 @@ async def firecrawl_scrape(url: str) -> dict:
         pages = [(url, first, first_parsed)]
         # One failed subsidiary page must not discard all the earlier evidence.
         # Stay within the existing four additional request budget.
-        while targets and len(visited) < 9:
+        while targets and len(visited) < max(1,min(max_pages,9)):
             target=targets.pop(0)
             visited.add(target)
             await asyncio.sleep(random.uniform(SCRAPE_DELAY_MIN, SCRAPE_DELAY_MAX))

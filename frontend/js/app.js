@@ -11,12 +11,13 @@ function showView(name) {
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
 
   // Activate target
-  const view = document.getElementById(`view-${name}`);
+  const view = document.getElementById(`view-${name === 'qualification' ? 'leads' : name}`);
   const nav  = document.getElementById(`nav-${name}`);
   if (view) view.classList.add('active');
   if (nav)  nav.classList.add('active');
 
   currentView = name;
+  if(typeof mountJobInspector==='function')mountJobInspector(name);
 
   // Persist view state to localStorage & hash
   localStorage.setItem('leadgen_active_view', name);
@@ -26,14 +27,19 @@ function showView(name) {
 
   // Update topbar
   const titles = {
-    dashboard: ['Dashboard',  'Overview of your lead pipeline'],
-    leads:     ['Leads',      'All collected business leads'],
-    scraper:   ['Batches',    'Create and manage regional lead batches'],
+    dashboard: ['Overview', 'Research and qualification performance'],
+    qualification: ['Qualification', 'Verify, review and qualify saved records'],
+    'research-jobs': ['Research Jobs','Track and manage research jobs'],
+    exports: ['Exports','Download verified research batches'],
+    'source-library': ['Source Library','Manage approved public source adapters'],
+    'niche-profiles': ['Niche Profiles','Review niche-specific qualification policy'],
+    leads:     ['All Leads', 'Browse and edit lead records'],
+    scraper:   ['Discover Leads', 'Configure a new research batch'],
     outreach:  ['Outreach',   'Send emails and track replies'],
     inbox:     ['Outreach Inbox', 'Read replies, track dialogues, and chat with leads in real-time'],
     analytics: ['Analytics',  'Performance charts and insights'],
     'api-docs':['API Docs',   'Interactive and beautiful API Reference Documentation'],
-    settings:  ['System Settings', 'Configure your custom SMTP server and IMAP reply-sync credentials'],
+    settings:  ['Settings', 'Local services, API connections and research safeguards'],
   };
 
   const [title, sub] = titles[name] || ['—', ''];
@@ -43,12 +49,17 @@ function showView(name) {
   // Load view data
   switch (name) {
     case 'dashboard': loadDashboard(); break;
-    case 'leads':     loadLeads(1);    break;
+    case 'leads': switchLeadsTab('all',document.querySelector('[aria-controls="leads-all-panel"]')); loadLeads(1); loadNicheProfiles(); break;
+    case 'qualification': loadNicheProfiles(); switchLeadsTab('qualification',document.querySelector('[aria-controls="leads-qualification-panel"]')); break;
+    case 'research-jobs': loadJobs(); break;
+    case 'exports': loadWorkspaceExports(); break;
+    case 'source-library': loadSourceLibrary(); break;
+    case 'niche-profiles': loadWorkspaceNiches(); break;
     case 'scraper':   loadScraper();   break;
     case 'outreach':  loadOutreach();  break;
     case 'inbox':     loadInbox();     break;
     case 'analytics': loadAnalytics(); break;
-    case 'settings':  loadSettings();  break;
+    case 'settings':  loadSettings(); if(typeof wsPopulateBrandForm==='function')wsPopulateBrandForm(); break;
   }
 }
 
@@ -174,7 +185,7 @@ function formatDate(iso) {
 }
 
 // ── Dashboard ─────────────────────────────────────────────
-async function loadDashboard() {
+async function loadLegacyDashboard() {
   try {
     const data = await API.getDashboardStats();
     const { leads, outreach, top_leads, recent_leads, by_city, score_distribution } = data;
@@ -369,7 +380,8 @@ function renderLeadModal(lead) {
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <select id="lead-qualification-state" class="filter-select">
           <option value="needs_review" ${(lead.qualification_status || 'needs_review') === 'needs_review' ? 'selected' : ''}>Needs Review</option>
-          <option value="qualified" ${lead.qualification_status === 'qualified' ? 'selected' : ''}>Qualified</option>
+          <option value="contact_qualified" ${lead.qualification_status === 'contact_qualified' ? 'selected' : ''}>Contact-qualified</option>
+          <option value="qualified" ${lead.qualification_status === 'qualified' ? 'selected' : ''}>Fully enriched</option>
           <option value="rejected" ${lead.qualification_status === 'rejected' ? 'selected' : ''}>Rejected</option>
         </select>
         <input id="lead-qualification-reason" class="form-input" placeholder="Qualification evidence or reason" value="${esc(lead.qualification_reason || '')}" style="flex:1;min-width:220px">
@@ -549,6 +561,7 @@ async function updateLeadStatus(id, status) {
     toast(`Status updated to ${status}`, 'success');
     closeLeadModal();
     if (currentView === 'leads') loadLeads(1);
+     if (currentView === 'qualification') loadQualificationQueue(1);
   } catch (e) { toast(e.message, 'error'); }
 }
 
@@ -701,13 +714,13 @@ document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('.nav-item').forEach(item => {
     item.addEventListener('click', e => {
       e.preventDefault();
-      showView(item.dataset.view);
+      showView(item.dataset.view); document.getElementById('sidebar')?.classList.remove('ws-mobile-open');
     });
   });
 
   // Get active view from hash or localStorage
   const savedView = window.location.hash.substring(1) || localStorage.getItem('leadgen_active_view') || 'dashboard';
-  const validViews = ['dashboard', 'leads', 'scraper', 'outreach', 'inbox', 'analytics', 'api-docs', 'settings'];
+  const validViews = ['dashboard','scraper','qualification','leads','research-jobs','exports','source-library','niche-profiles','settings'];
   const initialView = validViews.includes(savedView) ? savedView : 'dashboard';
   showView(initialView);
 
@@ -735,5 +748,6 @@ document.addEventListener('DOMContentLoaded', () => {
   // Auto-refresh dashboard every 30s when on dashboard view
   setInterval(() => {
     if (currentView === 'dashboard') loadDashboard();
+    if (currentView === 'research-jobs') loadJobs();
   }, 30000);
 });

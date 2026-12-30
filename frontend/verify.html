@@ -14,7 +14,7 @@
   <main class="verify-shell">
     <header class="verify-topbar">
       <a class="verify-brand" href="/#scraper" aria-label="Back to Leadgen batches">
-        <span class="leadgen-logo-frame verify-logo-frame"><img src="/leadgen-logo.png" alt="Leadgen AI by Dev Riasat"></span>
+        <span class="leadgen-logo-frame verify-logo-frame" style="display:flex;gap:12px;align-items:center;padding:8px 12px;background:#fffbef"><img id="verify-brand-logo" src="/sidebar-mark.svg?v=1" style="width:42px;height:42px;object-fit:contain" alt="Workspace logo"><span><strong id="verify-brand-name">LeadGen AI</strong><small id="verify-brand-byline" style="display:block">by Dev Riasat</small></span></span>
       </a>
       <a class="verify-back" href="/#scraper"><i data-lucide="arrow-left"></i> Back to Batches</a>
     </header>
@@ -93,5 +93,5 @@
   </main>
   <script src="/js/verification.js"></script>
   <script>if(window.lucide)lucide.createIcons();</script>
-</body>
+<script>fetch('/api/research/v6/branding').then(r=>r.ok?r.json():null).then(x=>{if(!x?.branding)return;const b=x.branding;document.getElementById('verify-brand-name').textContent=b.app_name;document.getElementById('verify-brand-byline').textContent=b.attribution;document.getElementById('verify-brand-logo').src=b.logo_data||'/sidebar-mark.svg?v=1';document.title='Import & Verify | '+b.app_name;}).catch(()=>{});</script></body>
 </html>

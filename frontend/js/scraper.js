@@ -95,7 +95,7 @@ async function loadNicheProfiles() {
       if(!status||!input)return;
       const label=input.value.trim().toLowerCase();
       const policy=data.profiles.find(x=>x.name.toLowerCase()===label||(x.aliases||[]).some(a=>a.toLowerCase()===label));
-      const sources=(policy?.sources||[]).filter(x=>x.enabled&&x.detail_path).length;
+      const sources=(policy?.sources||[]).filter(x=>x.enabled&&x.detail_path).length+(policy?.contact_adapters||[]).length;
       status.textContent=(policy?.phone_policy==='one_attributed'?'One separately attributed work phone allowed':'Strict separate business + decision-maker phones')+' • '+sources+' enabled directory adapters • Free-first';
     };
     if(input)input.oninput=showPolicy;
@@ -103,10 +103,10 @@ async function loadNicheProfiles() {
     const snapshot=document.getElementById('niche-tracker-snapshot');
     if(snapshot)snapshot.textContent=data.tracker_snapshot?.imported_at?'Local tracker snapshot: '+new Date(data.tracker_snapshot.imported_at).toLocaleString()+' • '+data.tracker_snapshot.records_read+' rows':'No dated tracker snapshot imported; upload the latest workbook for master dedupe.';
     const metrics=document.getElementById('v5-niche-metrics');
-    if(metrics){
+    if(metrics&&!metrics.hidden){
       const data=await API.get('/api/research/niches/metrics');
       const groups=Object.entries(data.counts||{}).sort((a,b)=>a[0].localeCompare(b[0]));
-      metrics.textContent=['V5 qualification coverage (saved / qualified / checked):',...groups.map(([name,v])=>name+': '+v.saved+' / '+(v.qualified_v5||0)+' / '+(v.checked_v5||0)),'Cache hits: '+(data.cache?.hits||0)+' • Paid research: off by default'].join('\n');
+      metrics.textContent=['V6 qualification coverage (saved / contact-qualified / fully enriched / checked):',...groups.map(([name,v])=>name+': '+v.saved+' / '+(v.contact_qualified_v6||0)+' / '+(v.qualified_v5||0)+' / '+(v.checked_v6||0)),'Cache hits: '+(data.cache?.hits||0)+' • Paid research: off by default'].join('\n');
     }
   } catch(error) { console.warn('Niche profile metadata unavailable',error); }
 }
@@ -142,11 +142,14 @@ async function startScrape() {
   try {
     const provider = document.getElementById('maps-provider').value;
     const mode = document.getElementById('maps-mode')?.value || 'qualified';
+    if(mode==='contact_qualified' && !['auto','contact_first'].includes(provider))throw new Error('Choose V6 contact-first or Auto for contact-qualified mode');
     if (maxResults < 1 || maxResults > 200) throw new Error('Choose 1 to 200 results');
     if (provider === 'apify' && maxResults > 100) throw new Error('Apify supports up to 100 results per run');
-    const allow_paid = provider === 'apify' && confirm('Apify may charge credits for this run. Approve this paid-provider run?');
-    if (provider === 'apify' && !allow_paid) return;
-    const res = await API.startScrape({ category, keywords, city, country, max_results: maxResults, provider, mode, allow_paid });
+    const max_charge_usd=provider==='apify'?Number(document.getElementById('ws-paid-cap')?.value):undefined;
+    if(provider==='apify'&&(!Number.isFinite(max_charge_usd)||max_charge_usd<=0))throw new Error('Enter a positive maximum USD spend for Apify.');
+    const allow_paid=provider==='apify'&&confirm('Approve this paid Apify research run with a maximum spend of $'+max_charge_usd.toFixed(2)+' USD?');
+    if(provider==='apify'&&!allow_paid)return;
+    const res = await API.startScrape({ category, keywords, city, country, max_results: maxResults, provider, mode, allow_paid, ...(provider==='apify'?{max_charge_usd}:{}) });
     _activeJobId = res.job_id;
     const qStr = keywords ? `${category} ${keywords} in ${city}` : `${category} in ${city}`;
     toast(`${res.mode === 'qualified' ? 'Qualified batch' : 'Research batch'} started for "${qStr}"`, 'success');
@@ -156,7 +159,7 @@ async function startScrape() {
     toast(e.message, 'error');
   } finally {
     btn.disabled = false;
-    btn.innerHTML = '<i data-lucide="play" style="width:14px;height:14px;vertical-align:middle;margin-right:4px;"></i> Start Scraping';
+    btn.innerHTML = '<i data-lucide="play" style="width:14px;height:14px;vertical-align:middle;margin-right:4px;"></i> Start research';
     if (window.lucide) lucide.createIcons();
   }
 }
@@ -172,7 +175,7 @@ function showActiveJob(jobId, query, platform) {
   document.getElementById('progress-bar').style.width = '0%';
   document.getElementById('progress-pct').textContent = '0%';
   const platformLabels = {
-    google_maps: 'Scanning Google Maps...',
+    google_maps: 'Reading public sources...',
     upwork:      'Scanning Upwork jobs...',
     freelancer:  'Scanning Freelancer projects...',
     linkedin:    'Scanning LinkedIn companies...',
@@ -187,6 +190,7 @@ function updateJobUI(job) {
   document.getElementById('job-idle-view').style.display = 'none';
   document.getElementById('job-active-view').style.display = 'flex';
 
+  if(typeof renderWorkspaceJobMetrics==='function')renderWorkspaceJobMetrics(job);
   const pct = Math.round(job.progress || 0);
   document.getElementById('progress-bar').style.width = pct + '%';
   document.getElementById('progress-pct').textContent = pct + '%';
@@ -207,10 +211,12 @@ function updateJobUI(job) {
     if (window.lucide) lucide.createIcons();
   }
 
+  if(job.status==='running'||job.status==='paused'||job.status==='pending')document.getElementById('progress-text').textContent='Research progress: '+(job.eligible_candidates??job.leads_scraped??0)+' candidates; '+(job.contact_qualified_count??0)+' contact-qualified; '+(job.qualified_count??0)+' fully enriched';
+  if(job.status==='cancelled'){document.getElementById('progress-text').textContent='Job cancelled; saved results retained.';stopPolling();return;}
   if (job.status === 'completed') {
     document.getElementById('progress-text').textContent = job.qualified_count == null
       ? `Complete — ${job.leads_found} leads found`
-      : `Complete — ${job.leads_found} leads found, ${job.qualified_count} qualified`;
+      : `Complete - ${job.leads_found} target leads; ${job.contact_qualified_count ?? job.qualified_count} contact-qualified, ${job.qualified_count} fully enriched`;
     document.getElementById('progress-bar').style.width = '100%';
     document.getElementById('progress-pct').textContent = '100%';
     toast(`Scrape complete — ${job.leads_found} leads collected!`, 'success');
@@ -242,6 +248,8 @@ async function loadJobs() {
   const tbody = document.getElementById('jobs-tbody');
   try {
     const jobs = await API.getJobs();
+    if(typeof renderWorkspaceJobsSummary==='function')renderWorkspaceJobsSummary(jobs||[]);
+    if(['scraper','research-jobs'].includes(currentView)&&!_activeJobId){const active=(jobs||[]).find(j=>['running','paused','pending'].includes(j.status));if(active){_activeJobId=active.id;showActiveJob(active.id,active.query,'google_maps');updateJobUI(active);if(active.status!=='paused')startPolling(active.id);}}
 
     if (!jobs || jobs.length === 0) {
       tbody.innerHTML = '<tr><td colspan="7" class="empty-state">No scrape jobs yet</td></tr>';
@@ -313,10 +321,13 @@ async function controlJob(jobId, action) {
     const labels = { pause: 'paused', resume: 'resumed', cancel: 'cancelled', delete: 'deleted' };
     toast(`Job #${jobId} ${labels[action] || action}`, 'success');
     loadJobs();
+    if(_activeJobId===jobId){const job=await API.scrapeStatus(jobId);updateJobUI(job);if(action==='resume')startPolling(jobId);}
   } catch (e) { toast(e.message, 'error'); }
 }
 
 async function resumeJobView(jobId) {
+  if(!['scraper','research-jobs'].includes(currentView))showView('research-jobs');
+  _activeJobId=jobId;
   const job = await API.scrapeStatus(jobId);
   if (job.status === 'running') {
     showActiveJob(jobId, job.query, 'google_maps');

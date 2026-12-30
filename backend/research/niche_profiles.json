@@ -1,5 +1,5 @@
 {
-  "revision": "v5.0",
+  "revision": "v6.0",
   "tracker": {
     "title": "NSOL BPO Multi Niche Lead Tracker",
     "sheet_id": "1HMyhKtejWgHEUxOmekgK3OrHS9PMDO-_7oVfZL6FKto",
@@ -26,7 +26,13 @@
       "manager",
       "partner"
     ],
-    "sources": []
+    "sources": [],
+    "contact_adapters": [],
+    "paid_fallback": {
+      "enabled": false,
+      "max_run_usd": 0,
+      "require_explicit_approval": true
+    }
   },
   "profiles": [
     {
@@ -89,6 +95,13 @@
           "kind": "directory",
           "enabled": true
         }
+      ],
+      "contact_adapters": [
+        "exp",
+        "tle",
+        "hortons",
+        "avenue",
+        "kw"
       ]
     },
     {

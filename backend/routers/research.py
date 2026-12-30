@@ -42,8 +42,12 @@ def niche_metrics(db: Session=Depends(get_db)):
         try:checks=json.loads(row.research_checks or '{}')
         except ValueError:checks={}
         run=checks.get('run_metrics',{})
-        if run.get('revision')==5:
+        counts['contact_qualified_v6']+=int(row.qualification_status in ('qualified','contact_qualified') and checks.get('contact_quality_v6',{}).get('status')=='contact_qualified')
+        counts['full_contact_quality']+=int(checks.get('contact_quality',{}).get('status')=='qualified')
+        counts['new_contact_eligible']+=int(bool(checks.get('new_export_eligible')))
+        if run.get('revision') in (5,6):
             counts['checked_v5']+=1
+            counts['checked_v6']+=int(run.get('revision')==6)
             counts['elapsed_seconds']+=float(run.get('elapsed_seconds') or 0)
             counts['directory_fields_added']+=len(checks.get('directory_research',{}).get('new_fields') or [])
             fields=checks.get('contact_evidence',{})

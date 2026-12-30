@@ -12,60 +12,30 @@
   <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/brand.css?v=20261228-11" />
+  <link rel="stylesheet" href="css/workspace.css?v=20261230-v6c" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1" />
+  <link rel="alternate icon" type="image/x-icon" href="/favicon.ico?v=1" />
 </head>
 <body>
 
 <!-- ── Sidebar ─────────────────────────────────────────── -->
 <aside class="sidebar" id="sidebar">
-  <div class="sidebar-logo">
-    <a href="#dashboard" class="leadgen-logo-frame" aria-label="Leadgen AI by Dev Riasat"><img src="/leadgen-logo.png" alt="Leadgen AI by Dev Riasat"></a>
-  </div>
+  <div class="sidebar-logo"><a href="#dashboard" class="ws-brand"><img id="brand-logo" src="/sidebar-mark.svg?v=1" alt="Workspace logo" /><div><strong id="brand-app-name">LeadGen AI</strong><small id="brand-attribution">by Dev Riasat</small></div></a></div>
+  <nav class="sidebar-nav" aria-label="Main navigation"><div class="ws-nav-label">WORKSPACE</div>
+<a href="#dashboard" class="nav-item active" data-view="dashboard" id="nav-dashboard"><span class="nav-icon"><i data-lucide="layout-dashboard"></i></span><span>Dashboard</span></a>
+<a href="#scraper" class="nav-item" data-view="scraper" id="nav-scraper"><span class="nav-icon"><i data-lucide="scan-search"></i></span><span>Discover Leads</span></a>
+<a href="#qualification" class="nav-item" data-view="qualification" id="nav-qualification"><span class="nav-icon"><i data-lucide="badge-check"></i></span><span>Qualification</span></a>
+<a href="#leads" class="nav-item" data-view="leads" id="nav-leads"><span class="nav-icon"><i data-lucide="users-round"></i></span><span>All Leads</span><span class="nav-badge" id="badge-leads">0</span></a>
+<a href="#research-jobs" class="nav-item" data-view="research-jobs" id="nav-research-jobs"><span class="nav-icon"><i data-lucide="list-checks"></i></span><span>Research Jobs</span></a>
+<a href="#exports" class="nav-item" data-view="exports" id="nav-exports"><span class="nav-icon"><i data-lucide="download"></i></span><span>Exports</span></a>
+<div class="ws-nav-label ws-nav-management">MANAGEMENT</div>
+<a href="#source-library" class="nav-item" data-view="source-library" id="nav-source-library"><span class="nav-icon"><i data-lucide="library-big"></i></span><span>Source Library</span></a>
+<a href="#niche-profiles" class="nav-item" data-view="niche-profiles" id="nav-niche-profiles"><span class="nav-icon"><i data-lucide="sliders-horizontal"></i></span><span>Niche Profiles</span></a>
+<a href="#settings" class="nav-item" data-view="settings" id="nav-settings"><span class="nav-icon"><i data-lucide="settings"></i></span><span>Settings</span></a>
+</nav><span id="badge-inbox" hidden></span>
 
-  <nav class="sidebar-nav">
-    <a href="#" class="nav-item active" data-view="dashboard" id="nav-dashboard">
-      <span class="nav-icon"><i data-lucide="layout-dashboard"></i></span>
-      <span>Dashboard</span>
-    </a>
-    <a href="#" class="nav-item" data-view="scraper" id="nav-scraper"><span class="nav-icon"><i data-lucide="layers"></i></span><span>Batches</span></a>
-    <a href="#" class="nav-item" data-view="leads" id="nav-leads">
-      <span class="nav-icon"><i data-lucide="users"></i></span>
-      <span>Leads</span>
-      <span class="nav-badge" id="badge-leads">0</span>
-    </a>
-    <a href="#" class="nav-item" data-view="outreach" id="nav-outreach">
-      <span class="nav-icon"><i data-lucide="send"></i></span>
-      <span>Outreach</span>
-    </a>
-    <a href="#" class="nav-item" data-view="inbox" id="nav-inbox">
-      <span class="nav-icon"><i data-lucide="inbox"></i></span>
-      <span>Inbox</span>
-      <span class="nav-badge" id="badge-inbox" style="background:var(--cyan);display:none;">0</span>
-    </a>
-    <a href="#" class="nav-item" data-view="analytics" id="nav-analytics">
-      <span class="nav-icon"><i data-lucide="bar-chart-2"></i></span>
-      <span>Analytics</span>
-    </a>
-    <a href="#" class="nav-item" data-view="api-docs" id="nav-api-docs">
-      <span class="nav-icon"><i data-lucide="book-open"></i></span>
-      <span>API Docs</span>
-    </a>
-    <a href="#" class="nav-item" data-view="settings" id="nav-settings">
-      <span class="nav-icon"><i data-lucide="settings"></i></span>
-      <span>Settings</span>
-    </a>
-  </nav>
-
-  <div class="sidebar-footer">
-    <div class="connection-status" id="connection-status">
-      <span class="status-dot online"></span>
-      <span>API Connected</span>
-    </div>
-    <a href="/docs" target="_blank" class="api-docs-link">
-      <i data-lucide="book-open"></i> API Docs
-    </a>
-  </div>
-</aside>
+  <div class="sidebar-footer ws-service-card"><div class="connection-status" id="connection-status"><span class="status-dot"></span><span>Checking services…</span></div><div class="ws-version" id="ws-version">LeadGen AI</div><div class="ws-workspace-name" id="brand-workspace">NSOL BPO Workspace</div><a class="api-docs-link" href="/docs" target="_blank" rel="noopener">API documentation</a></div></aside>
 
 <!-- ── Main Content ─────────────────────────────────────── -->
 <main class="main-content">
@@ -73,112 +43,38 @@
   <!-- Top Bar -->
   <header class="topbar">
     <div class="topbar-left">
-      <h1 class="page-title" id="page-title">Dashboard</h1>
+      <div class="ws-breadcrumb">Workspace &nbsp; / &nbsp; <span id="page-title">Dashboard</span></div>
       <span class="page-sub" id="page-sub">Overview of your lead pipeline</span>
     </div>
     <div class="topbar-right">
-      <div class="email-quota" id="email-quota">
+      <div class="email-quota" id="email-quota" hidden>
         <span class="quota-icon"><i data-lucide="mail"></i></span>
         <span id="quota-text">0 / 50 emails today</span>
         <div class="quota-bar"><div class="quota-fill" id="quota-fill"></div></div>
       </div>
-      <button class="btn btn-primary" id="quick-scrape-btn" onclick="showView('scraper')">
-        <i data-lucide="plus"></i> New Scrape
-      </button>
+      <button class="ws-mobile-menu btn btn-sm" aria-label="Toggle menu" onclick="document.getElementById('sidebar').classList.toggle('ws-mobile-open')"><i data-lucide="menu"></i></button><button type="button" class="ws-profile ws-profile-button" onclick="openWorkspaceProfile()" aria-label="Open Profile and Branding"><span class="ws-avatar" id="brand-avatar">MRA</span><div><strong id="brand-display-name">Muhammad Riasat Ali</strong><small id="brand-role">Developer / Administrator</small></div><i data-lucide="chevron-down"></i></button>
     </div>
   </header>
 
   <!-- ── DASHBOARD VIEW ────────────────────────────── -->
-  <section class="view active" id="view-dashboard">
-
-    <!-- Stat Cards -->
-    <div class="stats-grid">
-      <div class="stat-card" data-color="purple">
-        <div class="stat-icon"><i data-lucide="users"></i></div>
-        <div class="stat-content">
-          <div class="stat-value" id="stat-total">—</div>
-          <div class="stat-label">Total Leads</div>
-        </div>
-        <div class="stat-sparkline"></div>
-      </div>
-      <div class="stat-card" data-color="cyan">
-        <div class="stat-icon"><i data-lucide="flame"></i></div>
-        <div class="stat-content">
-          <div class="stat-value" id="stat-hot">—</div>
-          <div class="stat-label">Hot Leads (7+)</div>
-        </div>
-      </div>
-      <div class="stat-card" data-color="green">
-        <div class="stat-icon"><i data-lucide="mail-check"></i></div>
-        <div class="stat-content">
-          <div class="stat-value" id="stat-contacted">—</div>
-          <div class="stat-label">Contacted</div>
-        </div>
-      </div>
-      <div class="stat-card" data-color="pink">
-        <div class="stat-icon"><i data-lucide="message-circle"></i></div>
-        <div class="stat-content">
-          <div class="stat-value" id="stat-replied">—</div>
-          <div class="stat-label">Replied</div>
-        </div>
-      </div>
-      <div class="stat-card" data-color="amber">
-        <div class="stat-icon"><i data-lucide="target"></i></div>
-        <div class="stat-content">
-          <div class="stat-value" id="stat-conversion">—</div>
-          <div class="stat-label">Conversion Rate</div>
-        </div>
-      </div>
-      <div class="stat-card" data-color="blue">
-        <div class="stat-icon"><i data-lucide="circle-check"></i></div>
-        <div class="stat-content">
-          <div class="stat-value" id="stat-closed">—</div>
-          <div class="stat-label">Closed</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Two-column lower section -->
-    <div class="dash-grid">
-      <!-- Top Leads -->
-      <div class="card">
-        <div class="card-header">
-          <h2 class="card-title">
-            <i data-lucide="flame"></i> Top Leads by Score
-          </h2>
-          <button class="btn btn-sm" onclick="showView('leads')">View All</button>
-        </div>
-        <div class="top-leads-list" id="top-leads-list">
-          <div class="empty-state">Loading...</div>
-        </div>
-      </div>
-
-      <!-- Recent Activity -->
-      <div class="card">
-        <div class="card-header">
-          <h2 class="card-title">
-            <i data-lucide="clock"></i> Recent Leads
-          </h2>
-        </div>
-        <div class="recent-leads-list" id="recent-leads-list">
-          <div class="empty-state">Loading...</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Pipeline status bars -->
-    <div class="card" style="margin-top:1.5rem">
-      <div class="card-header">
-        <h2 class="card-title">
-          <i data-lucide="bar-chart-3"></i> Pipeline Status
-        </h2>
-      </div>
-      <div class="pipeline-bars" id="pipeline-bars">
-        <div class="empty-state">Loading...</div>
-      </div>
-    </div>
-
-  </section>
+  <section class="view active research-dashboard" id="view-dashboard">
+  <div class="ws-hero"><div><div class="ws-eyebrow" id="brand-eyebrow">NSOL BPO / LEAD RESEARCH</div><h1 id="ws-greeting">Welcome, Dev Riasat.</h1><p>Here is your lead discovery and qualification overview.</p></div><div class="ws-actions"><select id="ws-days" class="filter-select" onchange="loadDashboard()" aria-label="Dashboard date range"><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select><button class="btn btn-primary" onclick="showView('scraper')"><i data-lucide="plus"></i> New research batch</button></div></div>
+  <div class="ws-kpis">
+    <article class="ws-card ws-kpi"><div class="ws-kpi-head">Discovered leads <span class="ws-kpi-icon"><i data-lucide="scan-search"></i></span></div><strong id="ws-discovered">—</strong><p>Saved lead records</p></article>
+    <article class="ws-card ws-kpi"><div class="ws-kpi-head">Contact-qualified <span class="ws-kpi-icon"><i data-lucide="badge-check"></i></span></div><strong id="ws-contact">—</strong><p>Named work routes verified</p></article>
+    <article class="ws-card ws-kpi"><div class="ws-kpi-head">Fully enriched <span class="ws-kpi-icon"><i data-lucide="shield-check"></i></span></div><strong id="ws-full">—</strong><p>Strict niche evidence gate</p></article>
+    <article class="ws-card ws-kpi"><div class="ws-kpi-head">Needs review <span class="ws-kpi-icon"><i data-lucide="circle-alert"></i></span></div><strong id="ws-review">—</strong><p>Missing or unverified evidence</p></article>
+  </div>
+  <div class="ws-split">
+    <article class="ws-card"><div class="ws-card-head"><div><h2>Lead performance</h2><p>Daily discovery and contact qualification</p></div><span id="ws-chart-range" class="ws-pill">Last 7 days</span></div><div id="ws-chart" class="ws-chart"><div class="ws-empty">Loading live activity…</div></div><div class="ws-legend"><span><i></i> Discovered</span><span><i class="gold"></i> Contact-qualified</span></div></article>
+    <article class="ws-card"><div class="ws-card-head"><div><h2>Qualification pipeline</h2><p>Evidence-backed contact tiers</p></div><button class="btn btn-sm" onclick="showView('qualification')">View details</button></div><div id="ws-funnel"><div class="ws-empty">Loading pipeline…</div></div><p class="ws-small">Unknown fields are never guessed. Duplicates are excluded from new-lead exports.</p></article>
+  </div>
+  <div class="ws-bottom">
+    <article class="ws-card"><div class="ws-card-head"><div><h2>Top source performance</h2><p>Verified source yield from research runs</p></div><button class="btn btn-sm" onclick="showView('source-library')">All sources</button></div><div class="ws-scroll"><table class="ws-table"><thead><tr><th>Source</th><th>Eligible</th><th>Yield</th><th>Status</th></tr></thead><tbody id="ws-sources"><tr><td colspan="4" class="ws-empty">Loading source data…</td></tr></tbody></table></div></article>
+    <article class="ws-card"><div class="ws-card-head"><div><h2>Recent research jobs</h2><p>Track batches and review queues</p></div><button class="btn btn-sm" onclick="showView('research-jobs')">View all</button></div><div class="ws-scroll"><table class="ws-table"><thead><tr><th>Batch / niche</th><th>Target tier</th><th>Status</th></tr></thead><tbody id="ws-recent-jobs"><tr><td colspan="3" class="ws-empty">Loading jobs…</td></tr></tbody></table></div></article>
+  </div>
+  <div class="ws-footer"><span>LeadGen AI • Evidence-led research</span><span id="ws-data-status" role="status">Loading live data…</span></div>
+</section>
 
   <!-- ── LEADS VIEW ─────────────────────────────────── -->
   <section class="view" id="view-leads">
@@ -210,14 +106,9 @@
         <option value="interested">Interested</option>
         <option value="closed">Closed</option>
       </select>
-      <select class="filter-select" id="filter-city">
-        <option value="">All Cities</option>
-        <option value="Birmingham">Birmingham</option>
-        <option value="Dubai">Dubai</option>
-        <option value="Montreal">Montreal</option>
-      </select>
+      <input id="filter-city" class="filter-select" placeholder="City or region" aria-label="City or region" /><input id="filter-niche" class="filter-select" list="niche-profile-list" placeholder="Niche" aria-label="Niche"/><select id="filter-hiring" class="filter-select" aria-label="Hiring signal"><option value="">All hiring statuses</option><option>Hiring</option><option>Not Hiring</option><option>Unknown</option></select>
       <select class="filter-select" id="filter-source">
-        <option value="">All Platforms</option>
+        <option value="">All Sources</option><option value="contact_first">V6 public directories</option>
         <option value="google_maps">Google Maps</option>
         <option value="upwork">Upwork</option>
         <option value="freelancer">Freelancer</option>
@@ -231,13 +122,13 @@
         <option value="created_at:desc">Newest First</option>
         <option value="created_at:asc">Oldest First</option>
         <option value="business_name:asc">Business A–Z</option>
-        <option value="lead_score:desc">Highest Score</option>
         <option value="scrape_job_id:desc">Latest Batch First</option>
       </select>
       <select class="filter-select" id="filter-qualification" onchange="loadLeads(1)">
         <option value="">All Qualification States</option>
         <option value="needs_review">Needs Review</option>
-        <option value="qualified">Qualified</option>
+        <option value="contact_qualified">Contact-qualified or full (V6)</option>
+        <option value="qualified">Fully enriched</option>
         <option value="rejected">Rejected</option>
       </select>
       <select class="filter-select" id="filter-score">
@@ -285,11 +176,11 @@
               <th>City</th>
               <th>Batch</th>
               <th>Category</th>
-              <th>Email</th>
-              <th>Score</th>
-              <th>Rating</th>
+              <th>Decision-maker</th>
+              <th>Work email</th>
+              <th>Work phone</th>
               <th>Website</th>
-              <th>Status</th>
+              <th>Qualification</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -303,7 +194,7 @@
     </div>
 
     <section id="leads-qualification-panel" class="leads-tab-panel" hidden>
-      <div class="qualification-heading"><div><span class="workspace-eyebrow">REVIEW WORKSPACE</span><h2>Qualification queue</h2><p>Check the public evidence and contact details before qualifying each lead.</p></div><div class="qualification-toolbar"><select class="filter-select" id="qualification-job-filter" onchange="loadQualificationQueue(1)"><option value="">All batches</option></select><button class="btn btn-sm" onclick="loadQualificationQueue(1)"><i data-lucide="refresh-cw"></i> Refresh</button>
+      <div class="qualification-heading"><div><span class="workspace-eyebrow">REVIEW WORKSPACE</span><h2>Qualification queue</h2><p>Check the public evidence and contact details before qualifying each lead.</p></div><div class="qualification-toolbar"><select class="filter-select" id="qualification-tier-filter" aria-label="Qualification tier" onchange="loadQualificationQueue(1)"><option value="needs_review">Needs review</option><option value="contact_qualified">Contact-qualified V6</option><option value="qualified">Fully enriched</option><option value="rejected">Rejected</option></select><select class="filter-select" id="qualification-job-filter" onchange="loadQualificationQueue(1)"><option value="">All batches</option></select><button class="btn btn-sm" onclick="loadQualificationQueue(1)"><i data-lucide="refresh-cw"></i> Refresh</button>
         <button class="btn btn-primary btn-sm" onclick="qualifyExistingQueue()"><i data-lucide="sparkles"></i> Qualify next 100 (Free)</button></div></div>
       <div class="qualification-job-status" id="qualification-job-status" role="status" aria-live="polite" hidden></div>
       <div class="qualification-target-fields" style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0 16px">
@@ -311,7 +202,7 @@
         <label>Target region/city <input class="form-input" id="existing-qualification-city" placeholder="e.g. UK or Manchester"></label>
         <small style="align-self:center;color:var(--text-3)">Leave blank to use the original lead or batch scope. Free public-source research only.</small>
       </div>
-      <div class="qualification-layout"><div class="qualification-queue"><div class="qualification-queue-head"><strong>Needs review</strong><span id="qualification-queue-count">0 leads</span></div><div id="qualification-tbody" class="qualification-queue-list"><div class="empty-state">Loading qualification queue…</div></div><div class="pagination" id="qualification-pagination"></div></div><article class="qualification-detail" id="qualification-detail"><div class="qualification-detail-empty"><span class="detail-empty-icon"><i data-lucide="scan-search"></i></span><h3>Select a lead to review</h3><p>Choose a lead from the queue to see its business details, decision maker, and public evidence.</p></div></article></div>
+      <div class="qualification-layout"><div class="qualification-queue"><div class="qualification-queue-head"><strong id="qualification-queue-title">Needs review</strong><span id="qualification-queue-count">0 leads</span></div><div id="qualification-tbody" class="qualification-queue-list"><div class="empty-state">Loading qualification queue…</div></div><div class="pagination" id="qualification-pagination"></div></div><article class="qualification-detail" id="qualification-detail"><div class="qualification-detail-empty"><span class="detail-empty-icon"><i data-lucide="scan-search"></i></span><h3>Select a lead to review</h3><p>Choose a lead from the queue to see its business details, decision maker, and public evidence.</p></div></article></div>
     </section>
 
     <section id="leads-spreadsheet-panel" class="leads-tab-panel" hidden>
@@ -320,7 +211,7 @@
           <div><h2 class="card-title">Lead spreadsheet</h2><p class="tab-help">Edit a cell and press Enter or leave the cell to save. Select cells and copy with Ctrl+C.</p></div>
           <div style="display:flex;gap:8px;align-items:center">
             <select class="filter-select" id="spreadsheet-job-filter" onchange="loadLeadSpreadsheet(1)"><option value="">All batches</option></select>
-            <select class="filter-select" id="spreadsheet-quality-filter" onchange="loadLeadSpreadsheet(1)"><option value="qualified">Verified qualified only</option><option value="research">All research candidates (unverified)</option></select>
+            <select class="filter-select" id="spreadsheet-quality-filter" onchange="loadLeadSpreadsheet(1)"><option value="qualified">Fully enriched (strict)</option><option value="contact_qualified">Contact-qualified V6</option><option value="research">All research candidates (unverified)</option></select>
             <button class="table-pan-btn" type="button" title="Scroll table left" aria-label="Scroll spreadsheet left" onclick="panLeadTable('spreadsheet-table-wrap',-1)"><i data-lucide="chevron-left"></i></button>
             <button class="table-pan-btn" type="button" title="Scroll table right" aria-label="Scroll spreadsheet right" onclick="panLeadTable('spreadsheet-table-wrap',1)"><i data-lucide="chevron-right"></i></button>
             <button class="btn btn-sm" onclick="copyLeadSpreadsheet()">Copy page</button>
@@ -344,12 +235,12 @@
       <div class="card scraper-panel" style="margin:0;">
         <div class="card-header">
           <h2 class="card-title">
-            <i data-lucide="scan-search"></i> Launch Scraper
+            <i data-lucide="scan-search"></i> Configure research batch
           </h2>
           <!-- Platform tabs -->
           <div class="scraper-tabs">
             <button class="scraper-tab active" id="gm-tab" onclick="showScrapeTab('google_maps')">
-              <i data-lucide="map-pin"></i> Google Maps
+              <i data-lucide="map-pin"></i> Discovery
             </button>
             <a class="scraper-tab import-verify-tab" href="/verify.html">
               <i data-lucide="file-check-2"></i> Import &amp; Verify
@@ -371,11 +262,11 @@
             </div>
             <div class="form-group">
               <label class="form-label" for="scrape-city">City</label>
-              <input type="text" id="scrape-city" class="form-input" placeholder="e.g. Dubai, Montreal" />
+              <input type="text" id="scrape-city" class="form-input" placeholder="e.g. UK, London, Manchester" />
             </div>
             <div class="form-group">
               <label class="form-label" for="scrape-country">Country</label>
-              <input type="text" id="scrape-country" class="form-input" placeholder="e.g. UAE, Canada" />
+              <input type="text" id="scrape-country" class="form-input" placeholder="e.g. United Kingdom" />
             </div>
             <div class="form-group">
               <label class="form-label" for="scrape-max">Target qualified leads / raw research limit</label>
@@ -383,23 +274,24 @@
             </div>
             <div class="form-group">
               <label class="form-label" for="maps-provider">Discovery source</label>
-              <select id="maps-provider" class="form-input">
+              <select id="maps-provider" class="form-input" onchange="updatePaidCapVisibility()">
                 <option value="auto" selected>Auto (local first, no Apify credits)</option>
                 <option value="apify">Apify (uses account credits)</option>
                 <option value="local">Local Playwright + built-in website crawler</option>
-                <option value="contact_first">Contact-first public directory (free; enabled sources)</option>
+                <option value="contact_first">V6 contact-first official directories (free)</option>
                 <option value="nhs_ods">NHS directory — fast UK dental / GP research</option>
               </select>
-              <small>NHS directory supports up to 200 records. Enter UK as the city for national coverage. Decision-maker enrichment is separate.</small>
+              <div id="ws-paid-cap-field" hidden class="ws-paid-cap"><label class="form-label" for="ws-paid-cap">Maximum approved spend (USD)</label><input id="ws-paid-cap" type="number" min="0.01" step="0.01" class="form-input" placeholder="Enter explicit budget cap"><small>No paid job runs without a positive cap and your confirmation.</small></div><small>NHS directory supports up to 200 records. Enter UK as the city for national coverage. Decision-maker enrichment is separate.</small>
             </div>
             <div class="form-group">
               <label class="form-label" for="maps-mode">Batch mode</label>
               <select id="maps-mode" class="form-input">
-                <option value="qualified" selected>Complete qualified leads (default)</option>
+                <option value="qualified" selected>Fully enriched (strict business + decision-maker contacts)</option>
+                <option value="contact_qualified">Contact-qualified (named work mobile + email; real estate)</option>
                 <option value="research">Research-only batch</option>
               </select>
               <div style="font-size:11px;color:var(--text-3);margin-top:6px;line-height:1.4">
-                Qualified mode verifies company identity, niche, location and named work contacts. Real estate and trades require separate business and decision-maker numbers; ecommerce allows one explicitly attributed work number. Missing or duplicate contacts stay in review. No paid AI calls in free mode.
+                Contact-qualified mode verifies the named independent agent, role, public mobile and work email first. The fully enriched tier additionally requires verified separate business routes. Missing fields remain blank. Complete qualification verifies company identity, niche, location and named work contacts. Real estate and trades require separate business and decision-maker numbers; ecommerce allows one explicitly attributed work number. Missing or duplicate contacts stay in review. No paid AI calls in free mode.
               </div>
             </div>
             <div class="form-group">
@@ -407,10 +299,10 @@
               <input id="tracker-exclusions" type="file" accept=".xlsx,.csv" class="form-input" onchange="uploadTrackerExclusions(this)" />
               <small>Upload your current tracker Excel/CSV export. Only hashed company, domain, email and phone identities are stored locally for duplicates. No sheet is changed.</small>
               <div id="tracker-exclusions-status" aria-live="polite"></div><small id="niche-tracker-snapshot"></small>
-              <div id="v5-niche-metrics" style="font-size:12px;white-space:pre-line;margin-top:8px" aria-live="polite"></div>
+              <div id="v5-niche-metrics" hidden></div><button class="btn btn-sm" onclick="showView('niche-profiles')">View qualification coverage by niche</button>
             </div>
             <button class="btn btn-primary btn-full" id="scrape-btn" onclick="startScrape()">
-              <i data-lucide="play"></i> Start Scraping
+              <i data-lucide="play"></i> Start research
             </button>
           </div>
 
@@ -431,11 +323,11 @@
           </div>
         </div>
 
-        <!-- Scraper Status / Active Job Panel -->
+        <!-- Live research status / Active Job Panel -->
         <div class="card" id="active-job-card" style="margin:0;padding:20px;">
           <div class="card-header" style="padding:0 0 12px;border-bottom:1px solid var(--border);margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;">
             <h2 class="card-title" style="font-size:14px;font-weight:600;">
-              <i data-lucide="loader" style="color:var(--cyan);width:16px;height:16px;display:inline-block;vertical-align:middle;margin-right:4px;"></i> Scraper Status
+              <i data-lucide="loader" style="color:var(--cyan);width:16px;height:16px;display:inline-block;vertical-align:middle;margin-right:4px;"></i> Live research status
             </h2>
             <span class="job-status-badge completed" id="job-status-badge">Idle</span>
           </div>
@@ -443,7 +335,7 @@
           <!-- Idle view -->
           <div id="job-idle-view" style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 16px;text-align:center;color:var(--text-3);gap:8px;">
             <i data-lucide="scan" style="width:28px;height:28px;opacity:0.3;"></i>
-            <span style="font-size:12px;">No active scraper job running.<br>Select a target or configure a search to start.</span>
+            <span style="font-size:12px;">No active research job selected.<br>Select a target or configure a search to start.</span>
           </div>
 
           <!-- Active details -->
@@ -462,17 +354,20 @@
                 <span>Scanned: <strong id="job-scanned" style="color:var(--text)">0</strong> pages</span>
               </div>
             </div>
-            <div id="job-controls" style="display:flex;gap:6px;margin-top:14px;flex-wrap:wrap;"></div>
+            <div id="job-controls" style="display:flex;gap:6px;margin-top:14px;flex-wrap:wrap;"></div><div id="ws-job-evidence" class="ws-job-evidence"></div>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Job History -->
+  </section>
+
+  <section class="view" id="view-research-jobs"><div class="ws-hero"><div><div class="ws-eyebrow">BATCH OPERATIONS</div><h1>Research Jobs</h1><p>Live progress, source outcomes and qualification counts for every research batch.</p></div><div class="ws-actions"><button class="btn btn-primary" onclick="showView('scraper')"><i data-lucide="plus"></i> New research batch</button></div></div><div id="ws-jobs-summary" class="ws-jobs-summary"></div><div id="ws-job-inspector"></div>
+    <!-- Research job history -->
     <div class="card" style="margin-top:1.5rem">
       <div class="card-header">
         <h2 class="card-title">
-          <i data-lucide="clipboard-list"></i> Job History
+          <i data-lucide="clipboard-list"></i> Research job history
         </h2>
         <button class="btn btn-sm" onclick="loadJobs()">
           <i data-lucide="refresh-cw"></i> Refresh
@@ -499,6 +394,24 @@
       </div>
     </div>
   </section>
+<section class="view" id="view-exports">
+<div class="ws-hero"><div><div class="ws-eyebrow">DATA DELIVERY</div><h1>Exports</h1><p>Download research batches with qualification-specific rows and source evidence.</p></div><div class="ws-actions"><a class="btn btn-secondary" href="/verify.html">Import &amp; Verify</a><button class="btn btn-primary" onclick="openJobSpreadsheet()">Open lead spreadsheet</button></div></div>
+<div class="ws-info"><i data-lucide="shield-check"></i><div><strong>Export policy</strong><p>Qualified and contact-qualified jobs export only records that pass the selected evidence gate. Research-only exports may contain incomplete candidates. Select a stricter export tier to filter an existing batch without modifying it. UK phone values stay as text in XLSX; notes and source evidence remain attached. No data is edited by a download.</p></div></div>
+<article class="ws-card"><div class="ws-card-head"><div><h2>Research batch exports</h2><p>Select a batch, download the XLSX or open the editable spreadsheet.</p></div><div class="ws-actions"><select id="ws-export-tier" class="filter-select" aria-label="Export qualification tier" onchange="updateExportTierLinks()"><option value="job">Original job mode</option><option value="full">Fully enriched only</option><option value="contact">Contact-qualified or full</option></select><button class="btn btn-sm" onclick="loadWorkspaceExports()">Refresh</button></div></div><div class="ws-scroll"><table class="ws-table"><thead><tr><th>Batch</th><th>Mode</th><th>Target leads</th><th>Status</th><th>Actions</th></tr></thead><tbody id="ws-export-jobs"><tr><td colspan="5" class="ws-empty">Loading batches…</td></tr></tbody></table></div></article>
+</section>
+<section class="view" id="view-source-library">
+<div class="ws-hero"><div><div class="ws-eyebrow">RESEARCH INTELLIGENCE</div><h1>Source Library</h1><p>Inspect approved directory adapters, observed coverage and live source health.</p></div><div class="ws-actions"><button class="btn btn-primary" onclick="loadSourceLibrary()">Refresh sources</button></div></div>
+<div class="ws-info"><i data-lucide="shield-check"></i><div><strong>Free-first, evidence-backed sourcing</strong><p>Only approved public adapters run automatically. Paid services require explicit approval and a budget cap. Sources without successful measured runs show “Not measured”.</p></div></div>
+<div id="ws-source-management-note" class="ws-small" style="margin-bottom:12px"></div><article id="ws-source-suggestion" class="ws-card" hidden style="margin-bottom:16px"><div class="ws-card-head"><div><h2>Suggest a research source</h2><p>Propose a public directory URL for review. It will remain disabled until approved.</p></div></div><form class="ws-edit-form" onsubmit="suggestWorkspaceSource(event)"><label>Niche<input id="ws-suggest-niche" class="form-input" list="niche-profile-list" required></label><label>Source name<input id="ws-suggest-label" class="form-input" required maxlength="100"></label><label>Public HTTPS URL<input id="ws-suggest-url" class="form-input" type="url" pattern="https://.*" required></label><button class="btn btn-primary" type="submit">Suggest source</button></form></article><article class="ws-card"><div class="ws-card-head"><div><h2>Configured source adapters</h2><p>Enabled sources and actual measured outcomes from research jobs.</p></div></div><div class="ws-scroll"><table class="ws-table"><thead><tr><th>Source / scope</th><th>Discovered</th><th>Eligible</th><th>Qualified</th><th>Yield</th><th>Last checked</th><th>State / settings</th></tr></thead><tbody id="ws-library-sources"><tr><td colspan="7" class="ws-empty">Loading source library…</td></tr></tbody></table></div></article>
+<article class="ws-card ws-mt"><div class="ws-card-head"><div><h2>Research provider health</h2><p>Configuration and availability reported by the current service.</p></div></div><div id="ws-provider-health" class="ws-provider-grid"><div class="ws-empty">Checking provider availability…</div></div></article>
+</section>
+<section class="view" id="view-niche-profiles">
+<div class="ws-hero"><div><div class="ws-eyebrow">QUALIFICATION POLICY</div><h1>Niche Profiles</h1><p>Configure niche-specific contact requirements and approved discovery sources.</p></div><div class="ws-actions"><button class="btn btn-primary" onclick="editWorkspaceNiche()">New niche</button><button class="btn btn-secondary" onclick="loadWorkspaceNiches()">Refresh</button></div></div>
+<div class="ws-info"><i data-lucide="badge-check"></i><div><strong>Mandatory evidence stays in place</strong><p>Identity, UK location, genuine decision-maker role and source evidence are always required. Ecommerce can use one explicitly attributed phone; other profiles use separate business and decision-maker numbers by default.</p></div></div>
+<article class="ws-card" id="ws-niche-editor" hidden><div class="ws-card-head"><div><h2 id="ws-niche-edit-title">Edit niche</h2><p>Changes apply to future research; existing saved records remain intact.</p></div><button class="btn btn-sm" onclick="document.getElementById('ws-niche-editor').hidden=true">Close</button></div><form onsubmit="saveWorkspaceNiche(event)" class="ws-edit-form"><label>Name<input id="ws-niche-name" class="form-input" required maxlength="120" placeholder="e.g. Plumbing"></label><label>Aliases (comma-separated)<input id="ws-niche-aliases" class="form-input" placeholder="e.g. plumber, heating engineer"></label><label>Phone policy<select id="ws-niche-phone" class="form-input"><option value="dual">Separate business + decision-maker</option><option value="one_attributed">One explicitly attributed number</option></select></label><label>Approved contact adapters (comma-separated)<input id="ws-niche-adapters" class="form-input" placeholder="Leave blank for standard public research"></label><label class="ws-checkbox"><input id="ws-niche-enabled" type="checkbox" checked> Enabled for discovery</label><button type="submit" class="btn btn-primary">Save niche profile</button><div id="ws-niche-editor-status" role="status"></div></form></article>
+<div id="ws-niche-grid" class="ws-niche-grid"><div class="ws-empty">Loading configured niches…</div></div>
+<article class="ws-card ws-mt"><div class="ws-card-head"><div><h2>Tracker snapshot</h2><p>Local hashed exclusion index. No changes are made to your online sheet.</p></div><button class="btn btn-sm" onclick="showView('scraper')">Update tracker index</button></div><div id="ws-tracker-info" class="ws-small">Loading…</div></article>
+</section>
 
   <!-- ── OUTREACH VIEW ──────────────────────────────── -->
   <section class="view" id="view-outreach">
@@ -854,7 +767,8 @@
   </section>
 
   <!-- ── SETTINGS VIEW (SMTP & IMAP Setup) ─────────── -->
-  <section class="view" id="view-settings">
+  <section class="view" id="view-settings"><div class="ws-hero"><div><div class="ws-eyebrow">WORKSPACE CONFIGURATION</div><h1>Settings</h1><p>Manage research provider connections and keep the free-first safeguards in place.</p></div></div><div class="ws-info"><i data-lucide="shield-check"></i><div><strong>Research mode</strong><p>Local Firecrawl and public source research are used first. Paid API keys remain optional and no paid lead batch starts without explicit approval. SMTP and inbox settings remain preserved but are hidden from this research workspace.</p></div></div>
+    <div class="card ws-branding-card" id="profile-branding"><div class="ws-card-head"><div><h3>Profile &amp; Branding</h3><p>Update your profile or white-label the application. Research logic and records are not affected.</p></div><i data-lucide="user-round-cog"></i></div><form onsubmit="wsSaveBranding(event)"><div class="ws-brand-form-grid"><div class="form-group"><label class="form-label" for="brand-form-display_name">Full name</label><input class="form-input" id="brand-form-display_name" required maxlength="100"></div><div class="form-group"><label class="form-label" for="brand-form-greeting_name">Preferred display name</label><input class="form-input" id="brand-form-greeting_name" required maxlength="60"></div><div class="form-group"><label class="form-label" for="brand-form-role">Role / title</label><input class="form-input" id="brand-form-role" maxlength="100"></div><div class="form-group"><label class="form-label" for="brand-form-workspace_name">Workspace name</label><input class="form-input" id="brand-form-workspace_name" required maxlength="100"></div><div class="form-group"><label class="form-label" for="brand-form-app_name">Software name</label><input class="form-input" id="brand-form-app_name" required maxlength="70"></div><div class="form-group"><label class="form-label" for="brand-form-attribution">Brand byline (optional)</label><input class="form-input" id="brand-form-attribution" maxlength="100"></div><div class="form-group"><label class="form-label" for="brand-form-accent">Brand accent</label><input class="form-input ws-color-input" type="color" id="brand-form-accent" value="#F4BD28"></div><div class="form-group"><label class="form-label" for="brand-form-file">Custom logo</label><div class="ws-logo-picker"><img id="brand-logo-preview" src="/sidebar-mark.svg?v=1" alt="Logo preview"><div><input class="form-input" type="file" id="brand-form-file" accept="image/png,image/jpeg,image/webp" onchange="wsBrandLogoChange(this)"><small>PNG, JPEG or WebP · max 1 MB</small><button class="btn btn-sm" type="button" onclick="wsResetBrandLogo()">Use default logo</button></div></div></div></div><div class="ws-actions"><button class="btn btn-primary" type="submit"><i data-lucide="save"></i> Save profile &amp; branding</button><span role="status" aria-live="polite" id="brand-save-status" class="ws-small"></span></div></form></div>
     <div style="max-width:800px;display:flex;flex-direction:column;gap:1.5rem;">
       
       <!-- Connection Panel (disabled in research mode) -->
@@ -1077,13 +991,15 @@
 <div class="toast-container" id="toast-container"></div>
 
 <script src="js/api.js?v=20261228-1"></script>
-<script src="js/app.js?v=20261218-1"></script>
-<script src="js/leads.js?v=20261228-4"></script>
-<script src="js/scraper.js?v=20261228-3"></script>
+<script src="js/app.js?v=20261230-v6c"></script>
+<script src="js/leads.js?v=20261230-v6"></script>
+<script src="js/scraper.js?v=20261230-v6b"></script>
 <script src="js/outreach.js?v=20261217-2"></script>
 <script src="js/settings.js?v=20261228-1"></script>
 <script src="js/inbox.js?v=20261217-2"></script>
+<script src="js/workspace.js?v=20261230-v6c"></script>
+<script src="js/branding.js?v=20261230-v1"></script>
 <!-- Initialize Lucide icons after all content is loaded -->
-<script>lucide.createIcons();</script>
+<script>if(window.lucide) lucide.createIcons();</script>
 </body>
 </html>

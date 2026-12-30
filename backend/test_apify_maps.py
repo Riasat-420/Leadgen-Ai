@@ -42,7 +42,7 @@ class MapsTest(unittest.TestCase):
         self.http = self.enterContext(patch.object(httpx, "request"))
 
     def start(self):
-        return self.client.post("/api/scrape/start", json=dict(provider="apify",allow_paid=True, city="Manchester",
+        return self.client.post("/api/scrape/start", json=dict(provider="apify",allow_paid=True,max_charge_usd=0.50, city="Manchester",
             category="courier", country="UK", max_results=3))
 
     def test_import(self):
@@ -52,6 +52,7 @@ class MapsTest(unittest.TestCase):
             httpx.Response(200, json=[item,item,dict(item,address="B")])]
         response = self.start()
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.http.call_args_list[0].kwargs["params"]["maxTotalChargeUsd"],0.50)
         self.assertEqual([c.args[0] for c in self.http.call_args_list],["POST","GET","GET","GET"])
         with self.sessions() as db:
             job = db.query(ScrapeJob).one()

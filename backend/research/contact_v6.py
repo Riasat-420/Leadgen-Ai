@@ -1,0 +1,338 @@
+"""V6 public professional contact adapters. No paid services, logins or private endpoints.
+Source-specific parsers fail closed on ambiguous cards. Shared network identity is
+never used as a duplicate key for explicitly independent estate agents.
+"""
+from __future__ import annotations
+import asyncio, datetime as dt, json, re, string, time
+from collections import Counter
+from hashlib import sha256
+from urllib.parse import urlsplit, urljoin, parse_qs
+from urllib.robotparser import RobotFileParser
+from xml.etree import ElementTree
+import httpx
+from bs4 import BeautifulSoup
+from research.qualification import (phone,email,shared_email,host,norm,ROLE,valid_source,
+    company_key,assess,explicit_non_uk_address)
+from research.research_cache import CACHE
+from research.niche_profiles import get_profile
+from scrapers.site_crawler import public_url
+
+UA='LeadGen-AI public research/1.0'
+SOURCES={
+ 'exp':('https://exp.uk.com/agents/','https://exp.uk.com/agents/results/'),
+ 'tle':('https://www.thelettingexperts.co.uk/agents',),
+ 'hortons':('https://hortons.co/agent/',),
+ 'avenue':('https://theavenue.co.uk/meet-the-partners',),
+ 'kw':('https://kwuk.com/sitemap.xml',),
+}
+ROLE_SOURCE='https://join.exp.uk.com/'
+SOCIAL={'linkedin.com','uk.linkedin.com','facebook.com','instagram.com'}
+NETWORKS={'exp':'eXp UK','tle':'The Letting Experts','hortons':'Hortons','avenue':'The Avenue','kw':'Keller Williams UK'}
+NATIONAL={'uk','united kingdom','gb','all uk','nationwide','national'}
+def clean(v):return ' '.join(str(v or '').split())
+def txt(tag):return tag.get_text(' ',strip=True) if tag else ''
+def named(n):
+    return bool(re.fullmatch(r"[A-Za-zÀ-ž][A-Za-zÀ-ž.'-]+(?: +[A-Za-zÀ-ž][A-Za-zÀ-ž.'-]+){1,4}",n)) and not re.search(r'\b(?:estates?|property|properties|agents?|team|group|sales|support|limited|ltd|realty)\b',n,re.I)
+def canon_mail(v):
+    m=email(v)
+    if m.endswith('@expuk.com'):m=m.replace('@expuk.com','@exp.uk.com')
+    return m
+def named_mail(v,n):
+    m=email(v)
+    if not m or shared_email(m):return ''
+    local=re.sub(r'[^a-z0-9]','',m.split('@')[0])
+    tokens=norm(n).split()
+    return m if tokens and any(len(t)>2 and t in local for t in (tokens[0],tokens[-1])) else ''
+def norm_person(v):return norm(v)
+def hashed(kind,v):return sha256(f'{kind}:{v}'.encode()).hexdigest() if v else ''
+def person_keys(name,dm_email,dm_phone):
+    e=email(dm_email); p=phone(dm_phone,'UK')
+    keys={hashed('person',norm_person(name)),hashed('email',e),hashed('email',canon_mail(e)),hashed('phone',p)}
+    if canon_mail(e).endswith('@exp.uk.com'):keys.add(hashed('email',canon_mail(e).replace('@exp.uk.com','@expuk.com')))
+    return keys-{''}
+def existing_keys(row):
+    # Existing company records can contain the named work route in either field.
+    keys=person_keys(getattr(row,'decision_maker_name',''),getattr(row,'decision_maker_email',''),getattr(row,'decision_maker_phone',''))
+    keys|=person_keys('',getattr(row,'email',''),getattr(row,'phone',''))
+    if named(clean(getattr(row,'business_name',''))):keys.add(hashed('person',norm_person(row.business_name)))
+    return keys
+def sources_for(category):
+    p=get_profile(category)
+    return [x for x in p.get('contact_adapters',[]) if x in SOURCES] if p.get('enabled',True) else []
+def social_links(container, exclude=()):
+    out=[]
+    for a in container.select('a[href]') if container else []:
+        u=a['href']; h=host(u)
+        if h not in SOCIAL or not valid_source(u) or u in exclude:continue
+        path=urlsplit(u).path.lower().strip('/')
+        if not path or path in {'expuk','exp.uk','kwuk','hortons','theavenue','thelettingexperts','sharer.php','share','login'}:continue
+        if 'linkedin' in h and not path.startswith('in/'):continue
+        if u not in out:out.append(u.split('?')[0])
+    return sorted(out,key=lambda u:'linkedin' not in u)
+def href_values(c,prefix):
+    return [a['href'][len(prefix):].split('?')[0] for a in c.select('a[href]') if a['href'].lower().startswith(prefix)] if c else []
+def distinct(vals,normalizer):
+    return {normalizer(v) for v in vals}-{''}
+def record(kind,name,loc,mail,mobile,source,excerpt,*,website='',role='',role_source='',socials=(),business_phone='',business_email='',query=''):
+    name=clean(name);loc=clean(loc);mail=named_mail(mail,name);mobile=phone(mobile,'UK')
+    if not named(name) or not loc or loc.casefold() in NATIONAL or explicit_non_uk_address(loc) or not mail or not re.match(r'^07[1-5789]',mobile) or not role or not ROLE.search(role) or not valid_source(source):return None
+    if not re.search(r'\bindependent\b|\bpartner\b|\bowner\b|\bself.employed\b',role,re.I):return None
+    bp=phone(business_phone,'UK');be=email(business_email)
+    return {'adapter':kind,'name':name,'location':loc,'decision_maker_name':name,'decision_maker_title':role,'decision_maker_email':mail,'decision_maker_phone':mobile,
+            'business_name':name+' - '+NETWORKS[kind],'website':website if valid_source(website) else source,'business_phone':bp if bp!=mobile else '',
+            'business_email':be if be!=mail else '', 'source':source,'role_source':role_source or source,'excerpt':clean(excerpt)[:700],'socials':list(socials),'query':query}
+def parse_exp(html,url,query,role_verified):
+    if not role_verified:return []
+    s=BeautifulSoup(html,'lxml');out=[]
+    for card in s.select('.single-agent'):
+        name=txt(card.select_one('h3.name'));loc=txt(card.select_one('.place'))
+        contacts=card.select_one('.agent-info')
+        mails=distinct(href_values(contacts,'mailto:'),email)
+        nums=distinct([txt(x).removeprefix('T:').strip() for x in contacts.select('li') if txt(x).startswith('T:')] if contacts else [],lambda v:phone(v,'UK'))
+        if len(mails)!=1 or len(nums)!=1 or 'eXp agent since' not in txt(card):continue
+        modal_link=card.select_one('[data-bs-target^="#mdlAgent-"]');website=''
+        if modal_link:
+            modal=s.find(id=modal_link['data-bs-target'][1:])
+            for a in modal.select('a[href]') if modal else []:
+                if 'microsite' in txt(a).lower() and valid_source(a['href']):website=a['href'];break
+        r=record('exp',name,loc,next(iter(mails)),next(iter(nums)),url,txt(card),website=website,role='Self-employed estate agency business owner',role_source=ROLE_SOURCE,socials=social_links(card.select_one('.agent-social')),query=query)
+        if r:out.append(r)
+    return out
+def parse_tle(html,url):
+    s=BeautifulSoup(html,'lxml'); hero=s.select_one('.xhero'); article=s.select_one('article.tle-expert')
+    if not hero or not article or 'runs an independent lettings business' not in txt(article).lower():return None
+    name=txt(hero.select_one('#x-name'))
+    match=re.search(r'Your Letting Expert\s*·\s*(.*?)\s+'+re.escape(name),txt(hero),re.I)
+    mails=distinct(href_values(hero,'mailto:'),email);nums=distinct(href_values(hero,'tel:'),lambda v:phone(v,'UK'))
+    if not match or len(mails)!=1 or len(nums)!=1:return None
+    return record('tle',name,match.group(1),next(iter(mails)),next(iter(nums)),url,txt(hero),role='Independent lettings business owner',socials=social_links(article))
+def parse_hortons(html,url):
+    s=BeautifulSoup(html,'lxml');hero=s.select_one('.agent-hero__content');meta=s.select_one('.agent-hero__meta')
+    if not hero or not meta:return None
+    name=txt(hero.select_one('.agent-hero__name'))
+    loc=re.search(r'LOCAL PARTNER\s+(.+?)\s+'+re.escape(name),txt(hero),re.I)
+    mail=re.search(r'Email\s*([^\s]+@[^\s]+)',txt(meta),re.I);ph=re.search(r'Phone\s*(.*?)\s*Email',txt(meta),re.I)
+    if not loc or not mail or not ph:return None
+    return record('hortons',name,loc.group(1),mail.group(1),ph.group(1),url,txt(hero),role='Local estate agency partner',socials=list(dict.fromkeys(social_links(hero)+social_links(s.select_one('.agent-social-feed')))))
+def parse_avenue(html,url):
+    s=BeautifulSoup(html,'lxml')
+    for img in s.select('img[src*="QRCode"]'):
+        data=parse_qs(urlsplit(img['src']).query).get('data',[''])[0]
+        if not data.startswith('BEGIN:VCARD'):continue
+        lines={}
+        for line in data.splitlines():
+            if ':' in line:
+                k,v=line.split(':',1);lines[k.upper()]=v.strip()
+        name=lines.get('FN','');role=lines.get('TITLE','')
+        if role.casefold()!='partner agent' or lines.get('URL','').rstrip('/')!=url.rstrip('/'):continue
+        loc=next((x for x in s.stripped_strings if x.lower().startswith('covering ') and len(x)<160),'')
+        if not loc:continue
+        # vCard work line is separately labelled, not the network switchboard.
+        return record('avenue',name,loc.removeprefix('Covering '),lines.get('EMAIL;WORK;INTERNET',''),lines.get('TEL;TYPE=CELL,VOICE',''),url, name+' | '+role+' | '+loc+' | published work vCard',role='Estate agency partner',business_phone=lines.get('TEL;TYPE=WORK,VOICE',''),socials=social_links(img.parent.parent))
+    return None
+def parse_kw(html,url):
+    s=BeautifulSoup(html,'lxml')
+    if not any(t.strip().casefold()=='independent business owner' for t in s.stripped_strings):return None
+    h1=next((x for x in s.select('h1') if re.search(r'[\u2014-]\s*trusted estate agent in ',txt(x),re.I)),None)
+    m=re.search(r'(.+?)\s*[\u2014-]\s*trusted estate agent in\s+(.+)',txt(h1),re.I)
+    if not m:return None
+    name,loc=m.groups(); candidate=None
+    for a in s.select('a[href^="mailto:"]'):
+        for par in list(a.parents)[:2]:
+            if 'Sell your home with '+name in txt(par) and len(txt(par))<450:
+                candidate=par;break
+        if candidate:break
+    if not candidate:return None
+    mails=distinct(href_values(candidate,'mailto:'),email);nums=distinct(href_values(candidate,'tel:'),lambda v:phone(v,'UK'))
+    if len(mails)!=1 or len(nums)!=1:return None
+    site=next((a['href'] for a in candidate.select('a[href]') if 'visit my website' in txt(a).casefold() and valid_source(a['href']) and host(a['href']) not in {host(url),*SOCIAL}), '')
+    return record('kw',name,loc,next(iter(mails)),next(iter(nums)),url,txt(candidate)+' | Independent Business Owner | '+txt(h1),website=site,role='Independent estate agency business owner',socials=social_links(candidate))
+PARSERS={'tle':parse_tle,'hortons':parse_hortons,'avenue':parse_avenue,'kw':parse_kw}
+
+class PublicReader:
+    def __init__(self):
+        self.client=httpx.AsyncClient(follow_redirects=False,timeout=15,headers={'User-Agent':UA,'Accept':'text/html,application/xhtml+xml,application/xml,text/plain'})
+        self.rules={};self.pages=Counter();self.errors=Counter()
+    async def close(self):await self.client.aclose()
+    async def read(self,url,*,method='GET',data=None):
+        # Read only HTTPS on an explicitly configured official host. No redirects,
+        # external login or inaccessible endpoints. Also enforce robots crawl delay.
+        u=urlsplit(url);root=f'{u.scheme}://{u.netloc}'
+        allowed={host(x) for v in SOURCES.values() for x in v}|{host(ROLE_SOURCE)}
+        if u.scheme!='https' or u.username or u.password or host(url) not in allowed:raise ValueError('unapproved source')
+        await public_url(url)
+        if root not in self.rules:
+            await CACHE.rate_limit(root,1.5)
+            r=await self.client.get(root+'/robots.txt')
+            if r.status_code not in (200,404):raise ValueError('robots unavailable')
+            rp=RobotFileParser();rp.parse(r.text[:200000].splitlines() if r.status_code==200 else [])
+            self.rules[root]=rp
+        rp=self.rules[root]
+        if not rp.can_fetch(UA,url):raise ValueError('robots denied')
+        delay=max(1.5,rp.crawl_delay(UA) or rp.crawl_delay('*') or 0)
+        async def request():
+            await CACHE.rate_limit(url,delay)
+            async with self.client.stream(method,url,data=data) as r:
+                r.raise_for_status()
+                if r.is_redirect:raise ValueError('redirect not followed')
+                content=bytearray()
+                async for chunk in r.aiter_bytes():
+                    content.extend(chunk)
+                    if len(content)>2_000_000:raise ValueError('page too large')
+                self.pages[host(url)]+=1
+                return bytes(content).decode(r.encoding or 'utf8','replace')
+        return await CACHE.get('v6-public',(url,method,json.dumps(data,sort_keys=True)),request,successful=lambda x:bool(x),ttl=900)
+
+def profile_links(html,url,prefix):
+    s=BeautifulSoup(html,'lxml');out=[]
+    for a in s.select('a[href]'):
+        v=urljoin(url,a['href']).split('#')[0].split('?')[0];p=urlsplit(v)
+        if host(v)==host(url) and re.fullmatch(prefix+r'/?',p.path) and v not in out:out.append(v)
+    return out
+
+async def collect(category,city,country,*,reader=None,progress=None,stop=None,enabled=None,known_keys=None):
+    """Collect bounded source snapshots, respecting source delay. Report failures.
+    Geographic scoping is fail-closed: only nationwide UK or explicit city matches.
+    """
+    if str(country).casefold() not in NATIONAL|{'england','scotland','wales','northern ireland'}:
+        return [],{'errors':{'non_uk':1},'pages':{},'raw':0}
+    reader=reader or PublicReader()
+    active=enabled or sources_for(category);raw=[];source_counts=Counter();pre_skipped=Counter();known_keys=known_keys or set()
+    def geo(rec):
+        if city.casefold().strip() in NATIONAL and country.casefold().strip() in NATIONAL:return True
+        # Do not assume locations are in requested home nation without evidence.
+        return norm(city) in norm(rec['location']) if city.casefold().strip() not in NATIONAL|{'england','scotland','wales','northern ireland'} else norm(country) in norm(rec['location'])
+    async def ready():return True if stop is None else await stop()
+    async def add(kind,record):
+        if record and geo(record):raw.append(record);source_counts[kind]+=1
+        if progress:await progress(kind,len(raw))
+    async def source(kind):
+        try:
+            if not await ready():return
+            base=SOURCES[kind][0]
+            if kind=='exp':
+                role=await reader.read(ROLE_SOURCE)
+                role_verified='self employed estate agent' in BeautifulSoup(role,'lxml').get_text(' ',strip=True).lower()
+                initial=await reader.read(base)
+                form=BeautifulSoup(initial,'lxml').find('form',action='/agents/results/')
+                if not form or form.get('method','').lower()!='post' or not role_verified:raise ValueError('public form or role evidence missing')
+                for query in string.ascii_lowercase:
+                    if not await ready():break
+                    url=SOURCES[kind][1]
+                    try:
+                        page=await reader.read(url,method='POST',data={'action':'search','lat':'','lng':'','searchterm':query,'searchtype':'name'})
+                        for rec in parse_exp(page,url,query,role_verified):await add(kind,rec)
+                    except Exception:reader.errors[kind]+=1;break
+                return
+            page=await reader.read(base)
+            if kind=='kw':
+                urls=[x.text for x in ElementTree.fromstring(page).iter() if x.tag.endswith('}loc') and x.text and host(x.text)==host(base) and re.fullmatch(r'/agent/[^/]+/?',urlsplit(x.text).path)]
+            elif kind=='hortons':
+                urls=profile_links(page,base,r'/agent/(?!page/)[^/]+')
+                for p in range(2,5):
+                    if not await ready():break
+                    purl=urljoin(base,f'page/{p}/')
+                    try:urls.extend(profile_links(await reader.read(purl),base,r'/agent/(?!page/)[^/]+'))
+                    except Exception:reader.errors[kind]+=1
+            elif kind=='tle':urls=profile_links(page,base,r'/agents/[^/]+')
+            else:urls=profile_links(page,base,r'/agent-profile/[^/]+')
+            failures=0
+            for url in list(dict.fromkeys(urls))[:250]:
+                if not await ready():break
+                slug=urlsplit(url).path.rstrip('/').rsplit('/',1)[-1]
+                if hashed('person',norm_person(slug)) in known_keys:
+                    pre_skipped[kind]+=1;continue
+                try:
+                    await add(kind,PARSERS[kind](await reader.read(url),url));failures=0
+                except Exception:
+                    reader.errors[kind]+=1;failures+=1
+                    if failures>=3:break
+        except Exception:reader.errors[kind]+=1
+    try:await asyncio.gather(*(source(k) for k in active if k in SOURCES))
+    finally:await reader.close()
+    # Discard within-source/cross-source duplicates; conflicting shared contact
+    # routes are not safe to attribute to more than one named person.
+    people={}; routes=Counter()
+    for r in raw:
+        k=norm_person(r['name'])
+        if k not in people or len(r['socials'])+bool(r['business_phone'])>len(people[k]['socials'])+bool(people[k]['business_phone']):people[k]=r
+    for r in people.values():
+        routes[phone(r['decision_maker_phone'],'UK')]+=1;routes[canon_mail(r['decision_maker_email'])]+=1
+    out=[r for r in people.values() if routes[phone(r['decision_maker_phone'],'UK')]==1 and routes[canon_mail(r['decision_maker_email'])]==1]
+    return out,{'raw':len(raw),'distinct_people':len(out),'source_counts':dict(source_counts),'pages':dict(reader.pages),'errors':dict(reader.errors),'pre_skipped_known_person':dict(pre_skipped),'paid':False}
+
+def build_checks(rec,category,city,country):
+    stamp=dt.datetime.now(dt.timezone.utc).isoformat()
+    keys=('decision_maker_name','decision_maker_title','decision_maker_email','decision_maker_phone','business_phone','business_email')
+    ev={k:{'value':rec[k],'source_url':rec['role_source'] if k=='decision_maker_title' else rec['source'],'checked_at':stamp,'basis':'official_independent_agent_card','excerpt':rec['excerpt'],'query':rec.get('query','')} for k in keys if rec.get(k)}
+    return {'version':6,'source_adapter':rec['adapter'],'independent_contact':True,'source_record':{'location':rec['location'],'source':rec['source'],'role_source':rec['role_source'],'query':rec.get('query','')},
+            'website':{'pages':1,'status':'completed','provider':'official_profile'},'fit':{'identity':True,'niche':True,'geography':True,'requested_category':category,'requested_city':city,'requested_country':country},
+            'contact_evidence':ev,'social_profiles':{'status':'found' if rec['socials'] else 'no_results','urls':rec['socials']},
+            'hiring_signals':{'status':'not_checked','results':[]},'run_metrics':{'revision':6,'paid':False},'paid_fallback':{'status':'disabled','budget_usd':0}}
+
+def contact_assess(lead,checks):
+    """Named decision-maker contact tier. Existing duplicates remain independently
+    contact-complete, but are not fresh eligible. Strict tier remains v5 assess."""
+    reasons=[];ev=checks.get('contact_evidence',{})
+    p=get_profile(getattr(lead,'category',''))
+    if p.get('enabled',True) is False:reasons.append('Disabled niche')
+    for k in ('identity','niche','geography'):
+        if not checks.get('fit',{}).get(k):reasons.append('Unverified '+k)
+    for k,normalizer in [('decision_maker_name',norm),('decision_maker_title',norm),('decision_maker_email',email),('decision_maker_phone',lambda v:phone(v,getattr(lead,'country','UK') or 'UK'))]:
+        item=ev.get(k,{})
+        value=normalizer(getattr(lead,k,None))
+        if not value or value!=normalizer(item.get('value')) or not valid_source(item.get('source_url')):reasons.append('Missing verified '+k)
+        elif checks.get('independent_contact') and not evidence_fresh(item):reasons.append('Stale evidence for '+k)
+    if not ROLE.search(str(getattr(lead,'decision_maker_title','') or '')):reasons.append('Not a decision-maker role')
+    if shared_email(getattr(lead,'decision_maker_email','')):reasons.append('Shared inbox')
+    if p.get('name')=='Real Estate' and not phone(getattr(lead,'decision_maker_phone',''),'UK').startswith('07'):reasons.append('No attributed mobile')
+    if checks.get('independent_contact') and not checks.get('source_adapter'):reasons.append('No approved independent source')
+    if checks.get('duplicate'):reasons.append('Duplicate prospect')
+    if checks.get('pipeline',{}).get('status')=='failed':reasons.append('Research failed')
+    if checks.get('refresh',{}).get('status')=='needs_review':reasons.append('Original source could not be reconfirmed')
+    return {'status':'contact_qualified' if not reasons else 'needs_review','version':6,'reasons':reasons or ['Named role, public work email and attributed work phone verified'],'full':assess(lead,checks)['status']=='qualified'}
+
+
+async def refresh_contact_card(lead,prior,reader=None):
+    """Re-read the same public card; never research or infer a new person.
+    A failed or ambiguous refresh returns no new values and leaves history intact.
+    """
+    kind=prior.get('source_adapter');src=prior.get('source_record',{})
+    if kind not in SOURCES or not valid_source(src.get('source')):return None
+    reader=reader or PublicReader()
+    try:
+        if kind=='exp':
+            query=src.get('query','')
+            if not re.fullmatch(r'[A-Za-z]{1,40}(?: [A-Za-z\'-]{1,40}){0,3}',query):return None
+            role=await reader.read(ROLE_SOURCE)
+            role_ok='self employed estate agent' in BeautifulSoup(role,'lxml').get_text(' ',strip=True).lower()
+            url=SOURCES[kind][1]
+            page=await reader.read(url,method='POST',data={'action':'search','lat':'','lng':'','searchterm':query,'searchtype':'name'})
+            candidates=parse_exp(page,url,query,role_ok)
+        else:
+            url=src['source'];candidate=PARSERS[kind](await reader.read(url),url);candidates=[candidate] if candidate else []
+        matched=[r for r in candidates if norm_person(r['name'])==norm_person(lead.decision_maker_name)]
+        if len(matched)!=1:return None
+        r=matched[0]
+        # For an identical common name, require a matching contact route or
+        # an individually linked official profile URL (not directory index).
+        same_mail=bool(canon_mail(r['decision_maker_email'])==canon_mail(lead.decision_maker_email))
+        same_phone=bool(phone(r['decision_maker_phone'],'UK')==phone(lead.decision_maker_phone,'UK'))
+        same_profile=r['website'].rstrip('/')==str(lead.website or '').rstrip('/') and r['website'].rstrip('/')!=r['source'].rstrip('/')
+        if kind!='exp':same_profile=src['source'].rstrip('/')==r['source'].rstrip('/')
+        if not (same_mail or same_phone or same_profile):return None
+        requested_city=prior.get('fit',{}).get('requested_city','UK')
+        requested_country=prior.get('fit',{}).get('requested_country','UK')
+        if str(requested_city).casefold() not in NATIONAL and norm(requested_city) not in norm(r['location']):return None
+        if str(requested_country).casefold() not in NATIONAL and norm(requested_country) not in norm(r['location']):return None
+        return r
+    except Exception:return None
+    finally:await reader.close()
+
+def evidence_fresh(item,days=30):
+    try:
+        checked=dt.datetime.fromisoformat(item.get('checked_at',''))
+        if checked.tzinfo is None:checked=checked.replace(tzinfo=dt.timezone.utc)
+        age=dt.datetime.now(dt.timezone.utc)-checked
+        return -60<=age.total_seconds()<=days*86400
+    except (ValueError,TypeError):return False

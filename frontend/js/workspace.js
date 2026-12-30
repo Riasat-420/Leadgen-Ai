@@ -1,0 +1,148 @@
+/* Research workspace: live dashboard, source library, niche management and exports. */
+const wsNum = value => value === null || value === undefined || !Number.isFinite(Number(value)) ? '—' : Number(value).toLocaleString();
+const wsDate = value => { if(!value)return 'Not measured';const d=new Date(/[zZ]|[+-]\d\d:\d\d$/.test(value)?value:value+'Z');return isNaN(d.getTime())?'Not measured':d.toLocaleString(); };
+const wsText = (id, value) => { const e=document.getElementById(id); if(e)e.textContent=value; };
+const wsHtml = (id, value) => { const e=document.getElementById(id); if(e)e.innerHTML=value; };
+const wsSafeStatus = s=>String(s||'unknown').toLowerCase().replace(/[^a-z0-9_ -]/g,'').replaceAll(' ','_');
+const wsStatus = (s,label)=>'<span class="ws-status '+wsSafeStatus(s)+'">'+esc(label||String(s||'Unknown').replaceAll('_',' '))+'</span>';
+const wsLabel = s=>String(s||'Unknown').replaceAll('_',' ').replace(/\b\w/g,x=>x.toUpperCase());
+const wsId = x => Number.isInteger(Number(x)) ? Number(x) : 0;
+const wsAdapterLabels = {exp:'eXp UK',kw:'Keller Williams UK',hortons:'Hortons',avenue:'The Avenue',tle:'The Letting Experts'};
+const wsExportUrl=id=>API.jobExportUrl(id)+'&tier='+encodeURIComponent(document.getElementById('ws-export-tier')?.value||'job');
+function updateExportTierLinks(){document.querySelectorAll('#ws-export-jobs a[data-job-id]').forEach(a=>a.href=wsExportUrl(wsId(a.dataset.jobId)));}
+const wsMode = j => j.mode==='qualified'?'Fully enriched':j.mode==='contact_qualified'?'Contact-qualified':j.mode==='research'?'Research only':'Not recorded';
+let wsNiches=[], wsSourceRecords=[], wsEditingName=null, wsCanManage=false, wsDashboardBusy=false;
+function wsProviderHealth(health){
+ const lead=health?.leadgen, fire=health?.firecrawl;
+ const online = x=>x===true||x==='ok'||x==='online'||x==='healthy'||x?.status==='ok'||x?.status==='online'||x?.status==='healthy';
+ const lOk=online(lead), fOk=online(fire);
+ wsHtml('connection-status','<span class="status-dot '+(lOk?'online':'offline')+'"></span><span>'+esc(lOk?(fOk?'Local services online':fire?'LeadGen online · crawler check needed':'LeadGen online'):'LeadGen unavailable')+'</span>');
+ wsText('ws-version',lOk?'LeadGen v6'+(fOk?' · Firecrawl online':' · '+(fire?'Firecrawl unavailable':'Firecrawl status not verified')):'Check local services');
+}
+async function wsFallbackOverview(days){
+ const results=await Promise.allSettled([API.get('/api/research/niches/metrics'),API.getLeads({page:1,page_size:1,qualification_status:'needs_review',research_status:'any'}),API.getJobs(),API.get('/api/research/niches'),API.get('/api/health')]);
+ const val=i=>results[i].status==='fulfilled'?results[i].value:null, metrics=val(0), review=val(1),jobs=val(2),niches=val(3),health=val(4);
+ if(!metrics&&!jobs&&!health)throw new Error('Local LeadGen API unavailable');
+ let totals=null;
+ if(metrics){const rows=Object.values(metrics.counts||{}); totals={discovered:rows.reduce((n,r)=>n+(r.saved||0),0),contact_qualified:rows.reduce((n,r)=>n+(r.contact_qualified_v6||0),0),fully_enriched:rows.reduce((n,r)=>n+(r.qualified_v5||0),0),needs_review:review?.total??null};}
+ const sources=[];
+ if(niches)for(const id of new Set(niches.profiles.flatMap(p=>p.contact_adapters||[])))sources.push({adapter:id,label:wsAdapterLabels[id]||id,enabled:true,status:'not_measured',yield_pct:null});
+ return {totals,daily:null,sources,jobs:jobs||[],health:{leadgen:health},tracker_snapshot:niches?.tracker_snapshot,fallback:true};
+}
+function wsDrawChart(daily,days){
+ if(!Array.isArray(daily)||!daily.length){wsHtml('ws-chart','<div class="ws-empty">Daily history is not available from this service yet.<br>Live totals and recent jobs are shown when available.</div>');return;}
+ const rows=daily.slice(-Math.max(1,days)), width=620,h=185,x0=42,y0=13,base=150,inner=width-x0-15,step=inner/rows.length,maxValue=Math.max(1,...rows.flatMap(x=>[Number(x.discovered)||0,Number(x.contact_qualified)||0])),max=Math.ceil(maxValue/4)*4,labels=[];
+ let svg='<svg viewBox="0 0 '+width+' '+h+'" role="img" aria-label="Daily discovered and contact-qualified lead counts"><title>Daily discovered and contact-qualified lead counts</title>';
+ for(let i=0;i<=4;i++){const y=base-(base-y0)*i/4;svg+='<line x1="'+x0+'" y1="'+y+'" x2="'+(width-15)+'" y2="'+y+'" stroke="#e7ebf0"/><text font-size="10" fill="#8a96a4" text-anchor="end" x="'+(x0-7)+'" y="'+(y+3)+'">'+wsNum(Math.round(max*i/4))+'</text>';}
+ rows.forEach((r,i)=>{const x=x0+step*i+step/2,bw=Math.min(23,step*.28),a=(Number(r.discovered)||0)/max*(base-y0),b=(Number(r.contact_qualified)||0)/max*(base-y0);
+ svg+='<rect x="'+(x-bw-2)+'" y="'+(base-a)+'" width="'+bw+'" height="'+a+'" rx="2" fill="#536276"><title>'+esc(r.date)+': '+wsNum(r.discovered)+' discovered</title></rect><rect x="'+(x+2)+'" y="'+(base-b)+'" width="'+bw+'" height="'+b+'" rx="2" fill="#e8b126"><title>'+esc(r.date)+': '+wsNum(r.contact_qualified)+' contact-qualified</title></rect>';
+ if(rows.length<=10||i===0||i===rows.length-1||i%5===0){let label=String(r.date||'').slice(5);svg+='<text font-size="10" fill="#8a96a4" text-anchor="middle" x="'+x+'" y="'+(base+18)+'">'+esc(label)+'</text>';}
+ });
+ wsHtml('ws-chart',svg+'</svg>');
+}
+function wsDrawFunnel(t){
+ if(!t){wsHtml('ws-funnel','<div class="ws-empty">Qualification totals unavailable.</div>');return;}
+ const items=[['Discovered',t.discovered,'#536276'],['Contact-qualified',t.contact_qualified,'#e8b126'],['Fully enriched',t.fully_enriched,'#209c70'],['Needs review',t.needs_review,'#a3aebd']];
+ wsHtml('ws-funnel',items.map(([label,value,color])=>'<div class="ws-stage"><div class="ws-stage-label"><span>'+label+'</span><strong>'+wsNum(value)+'</strong></div><div class="ws-pipeline-track"><b style="width:'+Math.max(0,Math.min(100,t.discovered?100*(Number(value)||0)/t.discovered:0))+'%;background:'+color+'"></b></div></div>').join(''));
+}
+function wsSourceStatus(r){return r.status||((r.enabled===false)?'disabled':(r.last_checked?'checked':'not_measured'));}
+function wsTopSources(rows){
+ const sorted=[...(rows||[])].sort((a,b)=>(b.yield_pct??-1)-(a.yield_pct??-1)).slice(0,5);
+ wsHtml('ws-sources',sorted.length?sorted.map(r=>'<tr><td class="ws-primary-cell"><span class="ws-source-icon">'+esc(String(r.label||r.adapter||'?').charAt(0))+'</span>'+esc(r.label||wsLabel(r.adapter))+'</td><td>'+wsNum(r.eligible)+'</td><td>'+(r.yield_pct==null?'—':wsNum(r.yield_pct)+'%')+'</td><td>'+wsStatus(wsSourceStatus(r),wsLabel(wsSourceStatus(r)))+'</td></tr>').join(''):'<tr><td colspan="4" class="ws-empty">No source metrics have been measured yet.</td></tr>');
+}
+function wsRecentJobs(jobs){
+ wsHtml('ws-recent-jobs',(jobs||[]).length?jobs.slice(0,5).map(j=>'<tr><td class="ws-primary-cell"><a href="#research-jobs" onclick="showView(\'research-jobs\');return false;">'+esc(j.category||j.query||('Batch #'+j.id))+'</a><small>#'+wsId(j.id)+' · '+esc(j.query||'Research batch')+'</small></td><td>'+wsNum(j.leads_found)+'<small>'+esc(wsMode(j))+'</small></td><td>'+wsStatus(j.status,wsLabel(j.status))+'</td></tr>').join(''):'<tr><td colspan="3" class="ws-empty">No jobs yet. Start a research batch.</td></tr>');
+}
+async function loadDashboard(){
+ if(wsDashboardBusy)return;wsDashboardBusy=true;
+ const hr=new Date().getHours();wsText('ws-greeting','Good '+(hr<12?'morning':hr<18?'afternoon':'evening')+', '+(typeof wsBranding!=='undefined'?wsBranding.greeting_name:'Dev Riasat')+'.');
+ const days=Number(document.getElementById('ws-days')?.value||7);wsText('ws-chart-range','Last '+days+' days');
+ try{
+ let data;try{data=await API.get('/api/research/v6/overview?days='+days);}catch{data=await wsFallbackOverview(days);}
+ const t=data.totals;
+ wsText('ws-discovered',wsNum(t?.discovered));wsText('ws-contact',wsNum(t?.contact_qualified));wsText('ws-full',wsNum(t?.fully_enriched));wsText('ws-review',wsNum(t?.needs_review));wsText('badge-leads',wsNum(t?.discovered));
+ wsDrawChart(data.daily,days);wsDrawFunnel(t);wsTopSources(data.sources);wsRecentJobs(data.jobs);wsProviderHealth(data.health);
+ wsText('ws-data-status',(data.fallback?'Live fallback totals · ':'Live data · ')+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}));
+ }catch(e){wsText('ws-data-status','Unable to read local service');wsText('ws-discovered','—');wsText('ws-contact','—');wsText('ws-full','—');wsText('ws-review','—');wsDrawChart(null,days);wsDrawFunnel(null);wsTopSources([]);wsRecentJobs([]);wsProviderHealth({});console.warn(e);}
+ finally{wsDashboardBusy=false;if(window.lucide)lucide.createIcons();}
+}
+async function loadWorkspaceExports(){
+ try{const jobs=await API.getJobs();wsHtml('ws-export-jobs',jobs.length?jobs.map(j=>'<tr><td class="ws-primary-cell">#'+wsId(j.id)+' '+esc(j.query||j.category)+'<small>'+esc(j.city||'')+'</small></td><td>'+esc(wsMode(j))+'</td><td>'+wsNum(j.leads_found)+'</td><td>'+wsStatus(j.status,wsLabel(j.status))+'</td><td><div class="ws-actions"><a class="btn btn-sm" download data-job-id="'+wsId(j.id)+'" href="'+wsExportUrl(wsId(j.id))+'">XLSX</a><button class="btn btn-sm" onclick="openJobSpreadsheet('+wsId(j.id)+')">Spreadsheet</button></div></td></tr>').join(''):'<tr><td colspan="5" class="ws-empty">No exportable research batches.</td></tr>');}
+ catch(e){wsHtml('ws-export-jobs','<tr><td colspan="5" class="ws-empty">'+esc(e.message)+'</td></tr>');}
+}
+function renderWorkspaceJobsSummary(jobs){
+ const groups=[['Total jobs',jobs.length],['Running / queued',jobs.filter(j=>['running','pending','paused'].includes(j.status)).length],['Completed',jobs.filter(j=>j.status==='completed').length],['Needs attention',jobs.filter(j=>['failed','cancelled'].includes(j.status)).length]];
+ wsHtml('ws-jobs-summary',groups.map(([l,n])=>'<div class="ws-summary-tile">'+l+'<strong>'+wsNum(n)+'</strong></div>').join(''));
+}
+async function loadSourceLibrary(){
+ let data,canManage=true;
+ try{data=await API.get('/api/research/v6/sources');}catch{
+ canManage=false;try{const cfg=await API.get('/api/research/niches');data={sources:[...new Set(cfg.profiles.flatMap(p=>p.contact_adapters||[]))].map(id=>({adapter:id,label:wsAdapterLabels[id]||id,enabled:true,status:'not_measured'})),directory_sources:cfg.profiles.flatMap(p=>(p.sources||[]).map(x=>({...x,niche:p.name})))};}catch(e){wsHtml('ws-library-sources','<tr><td colspan="7" class="ws-empty">'+esc(e.message)+'</td></tr>');data={sources:[],directory_sources:[]};}
+ }
+ wsSourceRecords=data.sources||[];
+ const all=[...wsSourceRecords.map((r,i)=>({...r,_index:i,_manageable:canManage&&!!r.adapter})),...(data.directory_sources||[]).map(r=>({...r,label:r.label||r.name||r.domain||r.url||r.adapter, status:r.status||(r.enabled?'enabled':'disabled')}))];
+ wsHtml('ws-library-sources',all.length?all.map(r=>'<tr><td class="ws-primary-cell">'+esc(r.label||wsLabel(r.adapter))+'<small>'+esc(r.niche||r.scope||r.domain||r.url||'Approved public contact adapter')+'</small></td><td>'+wsNum(r.discovered)+'</td><td>'+wsNum(r.eligible)+'</td><td>'+wsNum(r.contact_qualified)+'</td><td>'+(r.yield_pct==null?'—':wsNum(r.yield_pct)+'%')+'</td><td>'+esc(wsDate(r.last_checked))+'</td><td>'+wsStatus(wsSourceStatus(r),wsLabel(wsSourceStatus(r)))+(r._manageable?'<button class="btn btn-sm" style="margin-left:5px" onclick="toggleWorkspaceSource('+r._index+')">'+(r.enabled===false?'Enable':'Disable')+'</button>':'')+'</td></tr>').join(''):'<tr><td colspan="7" class="ws-empty">No source adapters are configured.</td></tr>');
+ if(!canManage)wsHtml('ws-source-management-note','Source management is waiting for the updated local management service. The displayed configuration is read-only.');
+ else wsHtml('ws-source-management-note','Only approved adapters can be toggled. Suggested URLs are disabled until reviewed.');
+ const suggestion=document.getElementById('ws-source-suggestion');if(suggestion)suggestion.hidden=!canManage;
+ try{const info=await API.get('/api/research/providers');wsHtml('ws-provider-health',(info.providers||[]).map(p=>'<div class="ws-provider"><strong>'+esc(wsLabel(p.id))+'</strong>'+wsStatus(p.enabled?'enabled':'disabled',p.enabled?'Configured':'Not configured')+'<p>'+esc(wsLabel(p.kind))+'</p><p>'+esc((p.capabilities||[]).map(wsLabel).join(', '))+'</p></div>').join('')||'<div class="ws-empty">No provider status available.</div>');}catch(e){wsHtml('ws-provider-health','<div class="ws-empty">Provider status unavailable.</div>');}
+ try{const cfg=await API.get('/api/research/niches');const list=document.getElementById('niche-profile-list');if(list)list.replaceChildren(...cfg.profiles.filter(p=>p.enabled!==false).map(p=>{const o=document.createElement('option');o.value=p.name;return o;}));}catch{}
+ if(window.lucide)lucide.createIcons();
+}
+async function toggleWorkspaceSource(i){
+ const r=wsSourceRecords[i];if(!r?.adapter)return;const enabled=r.enabled===false;
+ if(!confirm((enabled?'Enable':'Disable')+' approved source '+(r.label||r.adapter)+' for future jobs?'))return;
+ try{await API.post('/api/research/v6/source-toggle',{adapter:r.adapter,enabled});toast('Source setting updated','success');loadSourceLibrary();}catch(e){toast(e.message,'error');}
+}
+async function suggestWorkspaceSource(e){
+ e.preventDefault();try{await API.post('/api/research/v6/source-suggestion',{niche:document.getElementById('ws-suggest-niche').value.trim(),label:document.getElementById('ws-suggest-label').value.trim(),url:document.getElementById('ws-suggest-url').value.trim()});toast('Source saved as disabled, pending review','success');e.target.reset();loadSourceLibrary();}catch(err){toast(err.message,'error');}
+}
+async function loadWorkspaceNiches(){
+ try{
+ const [cfg,result]=await Promise.all([API.get('/api/research/niches'),API.get('/api/research/niches/metrics').catch(()=>({counts:{}}))]);
+ wsNiches=cfg.profiles||[];const counts=result.counts||{};
+ wsCanManage=await API.get('/api/research/v6/sources').then(()=>true).catch(()=>false);
+ wsHtml('ws-niche-grid',wsNiches.map((p,i)=>{const c=counts[p.name]||{},n=p.contact_adapters||[],sources=(p.sources||[]).filter(s=>s.enabled&&s.detail_path).length;return '<article class="ws-card ws-niche-card"><div class="ws-card-head"><div><h3>'+esc(p.name)+'</h3><p>'+esc((p.aliases||[]).slice(0,3).join(', ')||'Configured niche')+'</p></div>'+wsStatus(p.enabled===false?'disabled':'enabled',p.enabled===false?'Disabled':'Enabled')+'</div><p class="ws-small">'+esc(p.phone_policy==='one_attributed'?'One explicitly attributed work phone':'Separate business + decision-maker phones')+'</p><p class="ws-small">'+esc(n.map(a=>wsAdapterLabels[a]||a).join(', ')||sources+' configured directory sources')+'</p><div class="ws-niche-metrics"><div><strong>'+wsNum(c.saved??(result.counts?0:null))+'</strong><small>Saved</small></div><div><strong>'+wsNum(c.contact_qualified_v6??(result.counts?0:null))+'</strong><small>Contact</small></div><div><strong>'+wsNum(c.qualified_v5??(result.counts?0:null))+'</strong><small>Full</small></div></div><div class="ws-actions"><button class="btn btn-sm" onclick="editWorkspaceNiche('+i+')">'+(wsCanManage?'Edit profile':'View policy')+'</button>'+(p.enabled===false?'':'<button class="btn btn-sm" onclick="launchWorkspaceNiche('+i+')">Discover</button>')+'</div></article>';}).join('')||'<div class="ws-empty">No niche profiles configured.</div>');
+ const t=cfg.tracker_snapshot||{};wsHtml('ws-tracker-info',t.imported_at?'<strong>'+wsNum(t.records_read)+' tracker rows indexed</strong> · '+wsNum(t.exclusion_keys)+' exclusion keys · '+esc(wsDate(t.imported_at)):'No tracker snapshot imported.');
+ // Keep the original discover/filter autocomplete in sync, without duplicating the datalist.
+ const datalist=document.getElementById('niche-profile-list');if(datalist){datalist.replaceChildren(...wsNiches.filter(p=>p.enabled!==false).map(p=>{const o=document.createElement('option');o.value=p.name;return o;}));}
+ }catch(e){wsHtml('ws-niche-grid','<div class="ws-empty">'+esc(e.message)+'</div>');}
+ if(window.lucide)lucide.createIcons();
+}
+function launchWorkspaceNiche(i){const p=wsNiches[i];if(!p||p.enabled===false)return;showView('scraper');fillScrapeForm(p.name,'United Kingdom','United Kingdom');}
+function editWorkspaceNiche(i){
+ const p=wsNiches[i]||null;wsEditingName=p?.name||null;
+ const panel=document.getElementById('ws-niche-editor');panel.hidden=false;
+ wsText('ws-niche-edit-title',p?'Edit '+p.name:'New niche');
+ const fields={'ws-niche-name':p?.name||'','ws-niche-aliases':(p?.aliases||[]).join(', '),'ws-niche-phone':p?.phone_policy||'dual','ws-niche-adapters':(p?.contact_adapters||[]).join(', ')};
+ for(const [id,v] of Object.entries(fields)){const el=document.getElementById(id);el.value=v;el.disabled=!wsCanManage||(id==='ws-niche-name'&&!!p);}
+ document.getElementById('ws-niche-enabled').checked=p?.enabled!==false;document.getElementById('ws-niche-enabled').disabled=!wsCanManage;panel.querySelector('button[type=submit]').disabled=!wsCanManage;
+ wsText('ws-niche-editor-status',wsCanManage?'Approved adapters only; leave blank for standard research.':'The updated local profile management service is not available yet.');panel.scrollIntoView({behavior:'smooth',block:'start'});
+}
+async function saveWorkspaceNiche(e){
+ e.preventDefault();if(!wsCanManage)return;
+ const v=id=>document.getElementById(id).value.trim(),items=id=>v(id).split(',').map(x=>x.trim()).filter(Boolean);
+ const payload={name:wsEditingName||v('ws-niche-name'),aliases:items('ws-niche-aliases'),phone_policy:v('ws-niche-phone'),contact_adapters:items('ws-niche-adapters'),enabled:document.getElementById('ws-niche-enabled').checked};
+ try{await API.post('/api/research/v6/niche',payload);toast('Niche profile saved','success');document.getElementById('ws-niche-editor').hidden=true;loadWorkspaceNiches();}catch(err){wsText('ws-niche-editor-status',err.message);toast(err.message,'error');}
+}
+function updatePaidCapVisibility(){const field=document.getElementById('ws-paid-cap-field');if(field)field.hidden=document.getElementById('maps-provider')?.value!=='apify';}
+function syncWorkspaceLeadTab(tab){
+ const view=tab==='qualification'?'qualification':'leads';
+ if(!document.getElementById('view-leads')?.classList.contains('active'))return;
+ document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active',n.dataset.view===view));
+ currentView=view;localStorage.setItem('leadgen_active_view',view);history.replaceState(null,null,'#'+view);
+ wsText('page-title',view==='qualification'?'Qualification':'All Leads');wsText('page-sub',view==='qualification'?'Verify, review and qualify saved records':'Browse and edit lead records');
+}
+
+function mountJobInspector(view){
+ const card=document.getElementById('active-job-card');if(!card)return;
+ let home=document.getElementById('ws-discover-inspector');
+ if(!home){home=document.createElement('div');home.id='ws-discover-inspector';card.parentElement.insertBefore(home,card);home.appendChild(card);}
+ const dest=view==='research-jobs'?document.getElementById('ws-job-inspector'):view==='scraper'?home:null;
+ if(dest&&card.parentElement!==dest)dest.appendChild(card);
+}
+function renderWorkspaceJobMetrics(job){
+ const metric=job.source_metrics||{},sources=metric.source_counts||{},errors=metric.errors||{};
+ const items=Object.keys(sources).length?Object.entries(sources).map(([id,n])=>'<span class="ws-pill">'+esc(wsAdapterLabels[id]||wsLabel(id))+': '+wsNum(n)+' discovered'+(errors[id]?' · '+wsNum(errors[id])+' errors':'')+'</span>').join(''):'<span class="ws-small">No per-source metrics reported yet.</span>';
+ wsHtml('ws-job-evidence','<div class="ws-job-evidence-title">Batch evidence and outcomes</div><div class="ws-job-metric-grid"><div>Eligible candidates <strong>'+wsNum(job.eligible_candidates)+'</strong></div><div>Duplicates excluded <strong>'+wsNum(job.duplicate_skipped)+'</strong></div><div>Contact-qualified <strong>'+wsNum(job.contact_qualified_count)+'</strong></div><div>Fully enriched <strong>'+wsNum(job.qualified_count)+'</strong></div></div><div class="ws-actions">'+items+'</div>'+(job.error_message?'<p class="ws-small">'+esc(job.error_message)+'</p>':''));
+}
