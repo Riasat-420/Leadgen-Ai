@@ -608,27 +608,22 @@ def process_pending_leads(limit: int = 100):
             asyncio.run(enrich_lead(lead, db, qualified_mode=True, preserve_status=True))
 
 def process_existing_leads(ids, target, progress):
-    """Call the same free strict engine for selected saved rows, not a new scrape."""
+    """V7: enrich existing saved rows, with no new-record exclusion gate."""
+    from research.existing_v7 import enrich
     async def run():
-        semaphore=asyncio.Semaphore(3)
+        semaphore=asyncio.Semaphore(5)
         async def one(lead_id):
             async with semaphore:
                 try:
                     with SessionLocal() as db:
                         lead=db.get(Lead,lead_id)
                         if not lead:
-                            progress('missing')
-                            return
-                        await enrich_lead(lead,db,qualified_mode=True,target=target,preserve_status=True)
-                        # Mark this explicit pass even on incomplete evidence, so
-                        # Next 100 advances instead of repeatedly selecting it.
-                        checks=json.loads(lead.research_checks or '{}')
-                        checks['existing_qualification_checked']=True
-                        checks['existing_qualification_revision']=5
-                        lead.research_checks=json.dumps(checks,ensure_ascii=False)
-                        db.commit()
-                        progress('qualified' if lead.qualification_status=='qualified' and lead.research_status=='completed' else 'review')
-                except Exception:
+                            progress('missing');return
+                        result=await enrich(lead,db,target=target)
+                        progress(result)
+                except Exception as exc:
+                    import logging
+                    logging.getLogger(__name__).warning("V7 lead %s failed: %s",lead_id,type(exc).__name__)
                     progress('failed')
         await asyncio.gather(*(one(i) for i in ids))
     asyncio.run(run())

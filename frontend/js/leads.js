@@ -590,7 +590,7 @@ function existingScope() {
 }
 function showExistingQualification(result) {
   const status=document.getElementById('qualification-job-status');
-  const label='Free qualification: '+result.processed+'/'+result.total+' checked • '+result.qualified+' qualified • '+result.review+' need review'+(result.failed?' • '+result.failed+' errors':'');
+  const label='V7 research: '+result.processed+'/'+result.total+' checked | '+(result.improved||0)+' improved ('+(result.fields_added||0)+' new fields) | '+(result.new_verified_fields||0)+' fields verified | '+(result.qualified||0)+' fully qualified | '+(result.contact_qualified||0)+' contact-qualified | '+(result.promoted||0)+' moved from review | '+result.review+' need review'+(result.retryable?' | '+result.retryable+' provider/source retries possible':'')+(result.failed?' | '+result.failed+' errors':'');
   if(status){status.hidden=false;status.textContent=label;}
   if(result.status!=='running'){
     clearInterval(_existingQualificationTimer); _existingQualificationTimer=null; _existingQualificationRun=null;
@@ -611,7 +611,7 @@ async function launchExistingQualification(payload) {
       try{showExistingQualification(await API.existingQualificationStatus(_existingQualificationRun));}
       catch(e){clearInterval(_existingQualificationTimer);_existingQualificationRun=null;toast('Could not refresh the run: '+e.message,'warning');}
     },4000);
-    toast('Free requalification started. You may continue using the app.','success');
+    toast('V7 targeted enrichment started. Your existing contact details will be preserved.','success');
   }catch(e){toast(e.message,'error');}
 }
 function bulkQualifyExisting() {

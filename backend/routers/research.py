@@ -202,7 +202,18 @@ def _execute_existing(run_id,ids,target):
         with _existing_lock:
             run=_existing_runs[run_id]
             run["processed"]+=1
-            run[result]+=1
+            if isinstance(result,dict):
+                outcome=result.get("outcome","review")
+                run[outcome]+=1
+                added=result.get("fields_added",[])
+                run["improved"]+=bool(added)
+                run["fields_added"]+=len(added)
+                run["new_verified_fields"]+=result.get("verified",0)
+                run["retryable"]+=bool(result.get("retryable"))
+                run["promoted"]+=result.get("before_tier")=="needs_review" and result.get("after_tier") in ("qualified","fully_enriched")
+                for field in added:run["field_counts"][field]=run["field_counts"].get(field,0)+1
+                if result.get("outcome")=="review" and result.get("retryable"):run["provider_review"]+=1
+            else:run[result]+=1
     try:
         process_existing_leads(ids,target,progress)
         with _existing_lock: _existing_runs[run_id]["status"]="complete"
@@ -211,18 +222,32 @@ def _execute_existing(run_id,ids,target):
 
 @router.post("/qualify-existing")
 def qualify_existing(req: ExistingQualificationRequest, background_tasks: BackgroundTasks, db: Session=Depends(get_db)):
-    query=db.query(Lead.id)
+    from research.existing_v7 import prioritized
+    from research.dashboard_quality import classify,parse_checks
+    from research.tracker_master import enabled as master_enabled,MASTER_SOURCE
+    from research.niche_profiles import get_profile
+    from datetime import datetime,timedelta
+    query=db.query(Lead)
     if req.lead_ids:
         query=query.filter(Lead.id.in_(req.lead_ids))
     else:
-        # Includes raw/imported and legacy-qualified rows with no strict evidence.
-        v2=Lead.research_checks.like('%"version": 5%')
-        attempted=Lead.research_checks.like('%"existing_qualification_revision": 5%')
-        query=query.filter(or_(Lead.qualification_status.is_(None),Lead.qualification_status=="needs_review",
-                               and_(Lead.qualification_status=="qualified",or_(Lead.research_checks.is_(None),~v2))),
-                           or_(Lead.research_checks.is_(None),~attempted))
-    if req.job_id is not None: query=query.filter(Lead.scrape_job_id==req.job_id)
-    ids=[row.id for row in query.order_by(Lead.id.desc()).limit(req.limit).all()]
+        query=query.filter(or_(Lead.qualification_status.is_(None),Lead.qualification_status!="rejected"))
+        if master_enabled(db):query=query.filter(Lead.source==MASTER_SOURCE)
+    if req.job_id is not None:query=query.filter(Lead.scrape_job_id==req.job_id)
+    rows=query.all()
+    if not req.lead_ids:
+        if req.category:
+            requested=get_profile(req.category)["name"]
+            rows=[x for x in rows if not x.category or get_profile(x.category)["name"]==requested]
+        if req.city and req.city.casefold() not in ("uk","united kingdom","nationwide"):
+            rows=[x for x in rows if req.city.casefold() in str(x.city or x.address or "").casefold()]
+        cutoff=datetime.utcnow()-timedelta(minutes=20)
+        def eligible(x):
+            c=parse_checks(x)
+            return c.get("existing_qualification_revision")!=7 or (c.get("retryable_provider_failure") and (not x.research_completed_at or x.research_completed_at<cutoff))
+        rows=[x for x in rows if eligible(x) and x.research_status!="researching" and classify(x)["tier"]!="fully_enriched"]
+        rows.sort(key=lambda x:(classify(x)["tier"]!="needs_review",prioritized(x)))
+    ids=[x.id for x in rows[:req.limit]]
     if not ids: raise HTTPException(400,"No unchecked matching leads. Select individual rows to recheck earlier results.")
     target={k:v.strip() for k,v in (("category",req.category),("city",req.city),("country",req.country)) if v.strip()}
     with _existing_lock:
@@ -231,7 +256,7 @@ def qualify_existing(req: ExistingQualificationRequest, background_tasks: Backgr
         for key in list(_existing_runs)[:-10]:
             if _existing_runs[key]["status"]!="running": del _existing_runs[key]
         run_id=uuid4().hex
-        _existing_runs[run_id]={"run_id":run_id,"status":"running","total":len(ids),"processed":0,"qualified":0,"review":0,"failed":0,"missing":0,"paid":False}
+        _existing_runs[run_id]={"run_id":run_id,"status":"running","total":len(ids),"processed":0,"qualified":0,"contact_qualified":0,"review":0,"failed":0,"missing":0,"improved":0,"fields_added":0,"new_verified_fields":0,"retryable":0,"promoted":0,"provider_review":0,"field_counts":{},"paid":False,"revision":7}
     background_tasks.add_task(_execute_existing,run_id,ids,target)
     return dict(_existing_runs[run_id])
 

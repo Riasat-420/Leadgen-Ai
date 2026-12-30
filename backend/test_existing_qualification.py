@@ -14,17 +14,17 @@ from research import pipeline
 from test_qualification_v2 import fixture
 
 class ExistingQualificationTests(unittest.TestCase):
-    def test_review_run_includes_legacy_and_imported_but_not_already_checked(self):
+    def test_v7_rechecks_legacy_and_prior_v5_but_not_completed_v7(self):
         eng=create_engine('sqlite://',poolclass=StaticPool,connect_args={'check_same_thread':False})
         Base.metadata.create_all(eng); sessions=sessionmaker(bind=eng)
         try:
             with sessions() as db:
                 imported=Lead(business_name='Import',research_status='pending',qualification_status='needs_review')
                 legacy=Lead(business_name='Legacy',research_status='completed',qualification_status='qualified')
-                checked=Lead(business_name='Checked',research_status='completed',qualification_status='needs_review',research_checks=json.dumps({'existing_qualification_checked':True,'existing_qualification_revision':5,'qualification':{'version':5}}))
+                checked=Lead(business_name='Checked',research_status='completed',qualification_status='needs_review',research_checks=json.dumps({'existing_qualification_checked':True,'existing_qualification_revision':7,'qualification':{'version':5}}))
                 qualified=Lead(business_name='Qualified',research_status='completed',qualification_status='qualified',research_checks=json.dumps({'qualification':{'version':5}}))
                 db.add_all([imported,legacy,checked,qualified]);db.commit()
-                expected={imported.id,legacy.id}
+                expected={imported.id,legacy.id,qualified.id}
             app=FastAPI();app.include_router(research.router)
             def dep():
                 with sessions() as db: yield db
@@ -38,9 +38,9 @@ class ExistingQualificationTests(unittest.TestCase):
                 r=client.post('/api/research/qualify-existing',json={'category':'Estate agents','city':'UK'})
                 self.assertEqual(r.status_code,200,r.text)
                 state=client.get('/api/research/qualify-existing/'+r.json()['run_id']).json()
-                self.assertEqual(state['processed'],2)
-                self.assertEqual(state['review'],2)
-                self.assertFalse(state['paid'])
+                self.assertEqual(state['processed'],3)
+                self.assertEqual(state['review'],3)
+                self.assertFalse(state['paid']);self.assertEqual(state['revision'],7)
                 self.assertEqual(set(seen),expected)
         finally: eng.dispose()
 
