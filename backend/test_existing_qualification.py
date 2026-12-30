@@ -21,8 +21,8 @@ class ExistingQualificationTests(unittest.TestCase):
             with sessions() as db:
                 imported=Lead(business_name='Import',research_status='pending',qualification_status='needs_review')
                 legacy=Lead(business_name='Legacy',research_status='completed',qualification_status='qualified')
-                checked=Lead(business_name='Checked',research_status='completed',qualification_status='needs_review',research_checks=json.dumps({'existing_qualification_checked':True,'qualification':{'version':2}}))
-                qualified=Lead(business_name='Qualified',research_status='completed',qualification_status='qualified',research_checks=json.dumps({'qualification':{'version':2}}))
+                checked=Lead(business_name='Checked',research_status='completed',qualification_status='needs_review',research_checks=json.dumps({'existing_qualification_checked':True,'existing_qualification_revision':5,'qualification':{'version':5}}))
+                qualified=Lead(business_name='Qualified',research_status='completed',qualification_status='qualified',research_checks=json.dumps({'qualification':{'version':5}}))
                 db.add_all([imported,legacy,checked,qualified]);db.commit()
                 expected={imported.id,legacy.id}
             app=FastAPI();app.include_router(research.router)

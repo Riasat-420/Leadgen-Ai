@@ -343,7 +343,7 @@ def list_leads(
     if job_id is not None:
         q = q.filter(Lead.scrape_job_id == job_id)
     if qualification_status:
-        v2=Lead.research_checks.like('%"version": 2%')
+        v2=Lead.research_checks.like('%"version": 5%')
         if qualification_status=='qualified':
             q=q.filter(Lead.qualification_status=='qualified',v2,Lead.research_status=='completed')
         elif qualification_status=='needs_review':

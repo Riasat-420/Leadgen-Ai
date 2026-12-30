@@ -171,6 +171,46 @@ def parse_page(html, url):
             # Continue only if this smallest card has no contact, to allow a
             # surrounding single-person card with its sibling contact fields.
             if es or ps: break
+    # Dedicated agent profile pages may render contact buttons outside the
+    # smallest team card. Accept only explicitly person-labelled mailto/tel
+    # buttons on an individual URL whose slug matches the full name.
+    profile_path=urlsplit(url).path.lower()
+    if re.search(r'/(?:team|people|staff|agent-profiles?|agents|consultants?|our-team|our-people|members)/[^/]+',profile_path):
+        slug=re.sub(r'[^a-z]+',' ',profile_path.rsplit('/',1)[-1].removesuffix('.html')).strip()
+        for heading in soup.select('h1,h2'):
+            raw=heading.get_text(' ',strip=True)
+            bits=re.split(r'\s+(?:[–—-]|\|)\s+',raw,maxsplit=1)
+            candidate=bits[0].strip()
+            if not person_name.fullmatch(candidate) or bad_name.search(candidate):continue
+            parts=re.findall(r'[a-z]+',candidate.lower())
+            if len(parts)<2 or not all(part in slug.split() for part in (parts[0],parts[-1])):continue
+            title=bits[1] if len(bits)>1 and DECISION_ROLE.search(bits[1]) else ''
+            if not title:
+                for near in list(heading.find_next_siblings(['p','div','span','h2','h3','h4']))[:4]:
+                    t=near.get_text(' ',strip=True)
+                    if len(t)<=100 and len(t.split())<=10 and DECISION_ROLE.search(t) and not re.search(r'@|https?://|\d{5,}|contact|call|email',t,re.I):
+                        title=t;break
+            if not title:continue
+            ems=[];nums=[]
+            for a in soup.select('a[href^="mailto:"],a[href^="tel:"]'):
+                label=' '.join([a.get_text(' ',strip=True),str(a.get('aria-label','')),str(a.get('title',''))]).lower()
+                if not re.search(r'\b(?:email|call|phone|mobile|contact|telephone)\b',label):continue
+                if not (re.search(r'\b'+re.escape(parts[0])+r'\b',label) or all(x in label for x in parts)):continue
+                href=a.get('href','')
+                if href.startswith('mailto:'):
+                    em=verified_email(href[7:].split('?')[0])
+                    if em and not shared_email(em) and em.split('@')[0].find(parts[0])>=0:ems.append(em)
+                elif href.startswith('tel:'):
+                    value=href[4:].split('?')[0]; key=verified_phone(value,'UK') or re.sub(r'\D','',value)
+                    if key and key not in office_keys:nums.append(value)
+            ems=list(dict.fromkeys(ems));nums=list(dict.fromkeys(nums))
+            pe={'name':candidate,'title':title,'email':ems[0] if len(ems)==1 else '', 'source':url}
+            if len(nums)==1:pe['work_phone']=nums[0]
+            if pe.get('email') or pe.get('work_phone'):
+                people.append(pe)
+                if pe.get('email'):personal_emails.add(pe['email'])
+                if pe.get('work_phone'):personal_phones.add(verified_phone(pe['work_phone'],'UK') or re.sub(r'\D','',pe['work_phone']))
+            break
     # Numbers printed under several different names are shared, even when
     # not explicitly labelled as an office line. Preserve them as business routes.
     owners={}

@@ -1,0 +1,450 @@
+{
+  "revision": "v5.0",
+  "tracker": {
+    "title": "NSOL BPO Multi Niche Lead Tracker",
+    "sheet_id": "1HMyhKtejWgHEUxOmekgK3OrHS9PMDO-_7oVfZL6FKto",
+    "exclude_tabs": [
+      "Instructions",
+      "Live Dashboard",
+      "UK B2B Lead & Outreach Directory"
+    ]
+  },
+  "defaults": {
+    "country": "UK",
+    "phone_policy": "dual",
+    "email_policy": "dual",
+    "require_named_role": true,
+    "require_source_evidence": true,
+    "require_social": false,
+    "roles": [
+      "owner",
+      "founder",
+      "director",
+      "managing director",
+      "ceo",
+      "head",
+      "manager",
+      "partner"
+    ],
+    "sources": []
+  },
+  "profiles": [
+    {
+      "name": "Real Estate",
+      "tracker_tab": "Real Estate",
+      "aliases": [
+        "estate agent",
+        "estate agents",
+        "real estate",
+        "letting agent",
+        "letting agents",
+        "property management",
+        "commercial property agent",
+        "realtor",
+        "realtors",
+        "property agency",
+        "estate agency",
+        "estate agencies",
+        "lettings agencies",
+        "lettings agency",
+        "property agents",
+        "commercial property agents"
+      ],
+      "roles": [
+        "owner",
+        "founder",
+        "director",
+        "managing director",
+        "partner",
+        "branch manager",
+        "lettings manager",
+        "head of sales"
+      ],
+      "sources": [
+        {
+          "label": "Propertymark Find an Expert",
+          "url": "https://www.propertymark.co.uk/find-an-expert.html",
+          "detail_path": "/company/",
+          "kind": "directory",
+          "enabled": true
+        },
+        {
+          "label": "Industrial Agents Society",
+          "url": "https://www.industrialagentssociety.com/members-directory/all-new",
+          "kind": "directory",
+          "enabled": false,
+          "detail_path": "/members-directory/"
+        },
+        {
+          "label": "The Requirement List contact directory (public entries only)",
+          "url": "https://www.therequirementlist.com/features/contact-directory",
+          "kind": "directory",
+          "enabled": true,
+          "detail_path": "/agency/"
+        },
+        {
+          "label": "RICS Find a Surveyor",
+          "url": "https://www.ricsfirms.com/",
+          "detail_path": "/office/",
+          "kind": "directory",
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "name": "Ecommerce",
+      "tracker_tab": "Ecommerce",
+      "aliases": [
+        "ecommerce",
+        "e-commerce",
+        "online retailer",
+        "online retail",
+        "online shop",
+        "online store",
+        "retailer",
+        "online retailers",
+        "online shops",
+        "online stores",
+        "ecommerce retailers",
+        "e commerce retailers",
+        "e commerce",
+        "online retail business"
+      ],
+      "phone_policy": "one_attributed",
+      "roles": [
+        "owner",
+        "founder",
+        "director",
+        "managing director",
+        "ceo",
+        "head of ecommerce",
+        "ecommerce manager",
+        "operations manager"
+      ],
+      "sources": [
+        {
+          "label": "Gift of the Year shortlisted brand pages",
+          "url": "https://www.giftoftheyear.co.uk/2026-categories",
+          "kind": "directory",
+          "enabled": false
+        },
+        {
+          "label": "Invest NI supplier guides (public source PDFs)",
+          "url": "https://www.investni.com/",
+          "kind": "directory",
+          "enabled": false
+        }
+      ]
+    },
+    {
+      "name": "Roofing",
+      "tracker_tab": "Roofing ",
+      "aliases": [
+        "roofer",
+        "roofers",
+        "roofing",
+        "roofing contractor",
+        "roofing contractors"
+      ],
+      "sources": [
+        {
+          "label": "NFRC Trade Member Directory",
+          "url": "https://www.nfrc.co.uk/trade-member-directory.html",
+          "kind": "directory",
+          "enabled": true,
+          "detail_path": "/trade-member-directory"
+        }
+      ]
+    },
+    {
+      "name": "Healthcare",
+      "tracker_tab": "Healthcare",
+      "aliases": [
+        "healthcare",
+        "care provider",
+        "home care",
+        "homecare",
+        "care home",
+        "nursing home",
+        "dental",
+        "dentist",
+        "clinic",
+        "private healthcare",
+        "domiciliary care"
+      ],
+      "roles": [
+        "owner",
+        "founder",
+        "director",
+        "registered manager",
+        "practice manager",
+        "care manager",
+        "operations manager",
+        "managing director",
+        "ceo"
+      ],
+      "sources": [
+        {
+          "label": "CQC public healthcare location register",
+          "url": "https://www.cqc.org.uk/location/",
+          "detail_path": "/location/",
+          "kind": "directory",
+          "enabled": true,
+          "role_only": true
+        }
+      ]
+    },
+    {
+      "name": "Logistics",
+      "tracker_tab": "Logistics ",
+      "aliases": [
+        "logistics",
+        "courier",
+        "haulage",
+        "haulier",
+        "freight",
+        "transport company",
+        "warehousing",
+        "fulfilment",
+        "fulfillment",
+        "3pl",
+        "cold chain",
+        "pallet delivery"
+      ],
+      "roles": [
+        "owner",
+        "founder",
+        "director",
+        "managing director",
+        "operations director",
+        "transport manager",
+        "fleet manager",
+        "commercial director",
+        "general manager"
+      ],
+      "sources": []
+    },
+    {
+      "name": "Digital Marketing Agencies",
+      "tracker_tab": "Digital Marketing Agencies",
+      "aliases": [
+        "digital marketing",
+        "digital marketing agency",
+        "digital agencies",
+        "digital agency",
+        "seo agency",
+        "ppc agency",
+        "web agency",
+        "creative agency",
+        "social media agency"
+      ],
+      "sources": [
+        {
+          "label": "IPA member agency profiles",
+          "url": "https://ipa.co.uk/membership/our-members/ipa-member-agencies/",
+          "detail_path": "/membership/our-members/ipa-member-agencies/",
+          "kind": "directory",
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "name": "IT & Software",
+      "tracker_tab": "IT & Software",
+      "aliases": [
+        "it & software",
+        "it and software",
+        "software company",
+        "software companies",
+        "it company",
+        "it services",
+        "managed service provider",
+        "msp",
+        "software development",
+        "saas",
+        "cybersecurity",
+        "IT and software",
+        "managed IT services",
+        "IT support",
+        "software"
+      ],
+      "sources": [
+        {
+          "label": "techUK Member Directory",
+          "url": "https://www.techuk.org/membership/members",
+          "kind": "directory",
+          "enabled": false
+        }
+      ]
+    },
+    {
+      "name": "Interior Design",
+      "tracker_tab": "Interior Design ",
+      "aliases": [
+        "interior design",
+        "interior designer",
+        "interior designers",
+        "interior design studios",
+        "interior design studio"
+      ],
+      "sources": [
+        {
+          "label": "BIID Find an Interior Designer",
+          "url": "https://biid.org.uk/find-interior-designer",
+          "kind": "directory",
+          "enabled": false
+        }
+      ]
+    },
+    {
+      "name": "Recruitment Agencies",
+      "tracker_tab": "Recruitment Agencies",
+      "aliases": [
+        "recruitment agencies",
+        "recruitment agency",
+        "recruitment",
+        "staffing agency",
+        "employment agency",
+        "staffing",
+        "temp agency"
+      ],
+      "sources": [
+        {
+          "label": "REC Member Directory",
+          "url": "https://www.rec.uk.com/jobseekers/member-directory",
+          "detail_path": "/jobseekers/member-directory/",
+          "kind": "directory",
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "name": "Sales and Marketing",
+      "tracker_tab": "Sales and Marketing",
+      "aliases": [
+        "sales and marketing",
+        "sales & marketing",
+        "b2b sales",
+        "lead generation",
+        "appointment setting",
+        "telemarketing",
+        "sales consultancy",
+        "b2b marketing",
+        "outsourced sales"
+      ],
+      "sources": [
+        {
+          "label": "IPA member agency profiles (fit must be verified separately)",
+          "url": "https://ipa.co.uk/membership/our-members/ipa-member-agencies/",
+          "detail_path": "/membership/our-members/ipa-member-agencies/",
+          "kind": "directory",
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "name": "Finance",
+      "tracker_tab": "Finance ",
+      "aliases": [
+        "finance",
+        "financial services",
+        "financial advisor",
+        "financial adviser",
+        "accountancy",
+        "accountants",
+        "bookkeeping",
+        "insurance brokerage",
+        "mortgage broker",
+        "accounting",
+        "financial advisors",
+        "financial advisers"
+      ],
+      "sources": []
+    },
+    {
+      "name": "Australia",
+      "tracker_tab": "Austarlia ",
+      "aliases": [
+        "australian real estate"
+      ],
+      "country": "Australia",
+      "sources": [],
+      "enabled": false
+    },
+    {
+      "name": "Plumbing",
+      "aliases": [
+        "plumber",
+        "plumbers",
+        "plumbing",
+        "plumbing contractor",
+        "heating and plumbing"
+      ],
+      "sources": [
+        {
+          "label": "CIPHE Find a Plumbing or Heating Engineer",
+          "url": "https://www.ciphe.org.uk/find-plumbing-heating-engineers/",
+          "kind": "directory",
+          "enabled": false
+        }
+      ]
+    },
+    {
+      "name": "Electrical",
+      "aliases": [
+        "electrician",
+        "electricians",
+        "electrical contractor",
+        "electrical installation"
+      ],
+      "sources": []
+    },
+    {
+      "name": "Construction",
+      "aliases": [
+        "builders",
+        "builder",
+        "building contractor",
+        "construction contractor",
+        "construction"
+      ],
+      "sources": []
+    },
+    {
+      "name": "HVAC",
+      "aliases": [
+        "hvac",
+        "air conditioning",
+        "heating contractor",
+        "ventilation"
+      ],
+      "sources": [
+        {
+          "label": "CIPHE Find a Plumbing or Heating Engineer",
+          "url": "https://www.ciphe.org.uk/find-plumbing-heating-engineers/",
+          "kind": "directory",
+          "enabled": false
+        }
+      ]
+    },
+    {
+      "name": "Landscaping",
+      "aliases": [
+        "landscaper",
+        "landscaping",
+        "landscape gardener",
+        "gardening services"
+      ],
+      "sources": []
+    },
+    {
+      "name": "Cleaning",
+      "aliases": [
+        "cleaning contractor",
+        "commercial cleaning",
+        "cleaning services"
+      ],
+      "sources": []
+    }
+  ]
+}

@@ -24,6 +24,7 @@ const PLATFORM_COLORS = {
 async function loadScraper() {
   loadQuickTargets();
   loadJobs();
+  loadNicheProfiles();
 }
 
 async function loadQuickTargets() {
@@ -81,6 +82,33 @@ async function loadQuickTargets() {
   } catch {
     el.innerHTML = '<div class="empty-state" style="padding:8px">Could not load targets</div>';
   }
+}
+
+async function loadNicheProfiles() {
+  try {
+    const data = await API.get('/api/research/niches');
+    const list = document.getElementById('niche-profile-list');
+    if (list) list.replaceChildren(...data.profiles.filter(x=>x.enabled!==false).map(x=>{const opt=document.createElement('option'); opt.value=x.name; return opt;}));
+    const input = document.getElementById('scrape-category');
+    const status = document.getElementById('niche-profile-status');
+    const showPolicy=()=>{
+      if(!status||!input)return;
+      const label=input.value.trim().toLowerCase();
+      const policy=data.profiles.find(x=>x.name.toLowerCase()===label||(x.aliases||[]).some(a=>a.toLowerCase()===label));
+      const sources=(policy?.sources||[]).filter(x=>x.enabled&&x.detail_path).length;
+      status.textContent=(policy?.phone_policy==='one_attributed'?'One separately attributed work phone allowed':'Strict separate business + decision-maker phones')+' • '+sources+' enabled directory adapters • Free-first';
+    };
+    if(input)input.oninput=showPolicy;
+    showPolicy();
+    const snapshot=document.getElementById('niche-tracker-snapshot');
+    if(snapshot)snapshot.textContent=data.tracker_snapshot?.imported_at?'Local tracker snapshot: '+new Date(data.tracker_snapshot.imported_at).toLocaleString()+' • '+data.tracker_snapshot.records_read+' rows':'No dated tracker snapshot imported; upload the latest workbook for master dedupe.';
+    const metrics=document.getElementById('v5-niche-metrics');
+    if(metrics){
+      const data=await API.get('/api/research/niches/metrics');
+      const groups=Object.entries(data.counts||{}).sort((a,b)=>a[0].localeCompare(b[0]));
+      metrics.textContent=['V5 qualification coverage (saved / qualified / checked):',...groups.map(([name,v])=>name+': '+v.saved+' / '+(v.qualified_v5||0)+' / '+(v.checked_v5||0)),'Cache hits: '+(data.cache?.hits||0)+' • Paid research: off by default'].join('\n');
+    }
+  } catch(error) { console.warn('Niche profile metadata unavailable',error); }
 }
 
 // ── Fill form helpers ─────────────────────────────────────
@@ -317,6 +345,7 @@ async function uploadTrackerExclusions(input) {
     if (!response.ok) throw new Error(result.detail || 'Tracker import failed');
     status.textContent=result.records_read+' tracker rows indexed for duplicate prevention.';
     toast('Tracker duplicate exclusions updated', 'success');
+    loadNicheProfiles();
   } catch(e) { status.textContent=e.message; toast(e.message,'error'); }
   finally { input.disabled=false; input.value=''; }
 }

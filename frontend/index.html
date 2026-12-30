@@ -307,7 +307,7 @@
         <button class="btn btn-primary btn-sm" onclick="qualifyExistingQueue()"><i data-lucide="sparkles"></i> Qualify next 100 (Free)</button></div></div>
       <div class="qualification-job-status" id="qualification-job-status" role="status" aria-live="polite" hidden></div>
       <div class="qualification-target-fields" style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0 16px">
-        <label>Niche for imported or existing leads <input class="form-input" id="existing-qualification-niche" placeholder="e.g. Estate agents"></label>
+        <label>Niche for imported or existing leads <input class="form-input" id="existing-qualification-niche" list="niche-profile-list" placeholder="e.g. Estate agents"></label>
         <label>Target region/city <input class="form-input" id="existing-qualification-city" placeholder="e.g. UK or Manchester"></label>
         <small style="align-self:center;color:var(--text-3)">Leave blank to use the original lead or batch scope. Free public-source research only.</small>
       </div>
@@ -361,7 +361,9 @@
           <div id="gm-form">
             <div class="form-group">
               <label class="form-label" for="scrape-category">Business Category</label>
-              <input type="text" id="scrape-category" class="form-input" placeholder="e.g. real estate agency, cafe, restaurant" />
+              <input type="text" id="scrape-category" list="niche-profile-list" class="form-input" placeholder="Choose or type any niche" />
+              <datalist id="niche-profile-list"></datalist>
+              <small id="niche-profile-status"></small>
             </div>
             <div class="form-group">
               <label class="form-label" for="scrape-keywords">Search Keywords (Optional)</label>
@@ -385,6 +387,7 @@
                 <option value="auto" selected>Auto (local first, no Apify credits)</option>
                 <option value="apify">Apify (uses account credits)</option>
                 <option value="local">Local Playwright + built-in website crawler</option>
+                <option value="contact_first">Contact-first public directory (free; enabled sources)</option>
                 <option value="nhs_ods">NHS directory — fast UK dental / GP research</option>
               </select>
               <small>NHS directory supports up to 200 records. Enter UK as the city for national coverage. Decision-maker enrichment is separate.</small>
@@ -396,14 +399,15 @@
                 <option value="research">Research-only batch</option>
               </select>
               <div style="font-size:11px;color:var(--text-3);margin-top:6px;line-height:1.4">
-                Qualified mode verifies company identity, niche and location plus separate business and named decision-maker emails and work phones. Missing or duplicate contacts stay in review. No paid AI calls in free mode.
+                Qualified mode verifies company identity, niche, location and named work contacts. Real estate and trades require separate business and decision-maker numbers; ecommerce allows one explicitly attributed work number. Missing or duplicate contacts stay in review. No paid AI calls in free mode.
               </div>
             </div>
             <div class="form-group">
               <label class="form-label" for="tracker-exclusions">Master tracker duplicate exclusions (optional)</label>
               <input id="tracker-exclusions" type="file" accept=".xlsx,.csv" class="form-input" onchange="uploadTrackerExclusions(this)" />
-              <small>Upload your current tracker Excel/CSV export. Only hashed company names, domains and business phone identities are stored locally for duplicates. No sheet is changed.</small>
-              <div id="tracker-exclusions-status" aria-live="polite"></div>
+              <small>Upload your current tracker Excel/CSV export. Only hashed company, domain, email and phone identities are stored locally for duplicates. No sheet is changed.</small>
+              <div id="tracker-exclusions-status" aria-live="polite"></div><small id="niche-tracker-snapshot"></small>
+              <div id="v5-niche-metrics" style="font-size:12px;white-space:pre-line;margin-top:8px" aria-live="polite"></div>
             </div>
             <button class="btn btn-primary btn-full" id="scrape-btn" onclick="startScrape()">
               <i data-lucide="play"></i> Start Scraping

@@ -81,7 +81,8 @@ class StrictContactTests(unittest.TestCase):
         self.assertEqual(tracker_exclusions([['Metric','Count'],['Leads',100]]),(set(),0))
         alias,count=tracker_exclusions([['Column 1','Company Website','Business Phone'],['Example Limited','https://www.example.test','+441904496000']])
         self.assertEqual(count,1)
-        self.assertEqual(alias,keys)
+        self.assertTrue(alias<=keys)
+        self.assertGreater(len(keys),len(alias))
         self.assertEqual(tracker_exclusions([['Column 1','Count'],['Leads',100]]),(set(),0))
 
     def test_contact_link_priority(self):

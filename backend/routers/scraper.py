@@ -32,7 +32,7 @@ router = APIRouter(prefix="/api/scrape", tags=["scraper"])
 
 
 class ScrapeRequest(BaseModel):
-    provider: Literal["local", "apify", "auto", "nhs_ods"] = "auto"
+    provider: Literal["local", "apify", "auto", "nhs_ods", "contact_first"] = "auto"
     mode: Literal["qualified", "research"] = "qualified"
     category: str = Field(min_length=1, max_length=200)
     city: str = Field(min_length=1, max_length=200)
@@ -106,6 +106,20 @@ def start_scrape(req: ScrapeRequest, background_tasks: BackgroundTasks,
     query = f"{req.category} {req.keywords} in {req.city}" if req.keywords else f"{req.category} in {req.city}"
 
     limit = req.batch_size or req.max_results or DEFAULT_MAX_RESULTS
+    if req.provider == 'contact_first':
+        from research.niche_profiles import get_profile
+        from research.contact_first import run
+        policy=get_profile(req.category)
+        if policy.get('enabled',True) is False:
+            raise HTTPException(400,'This niche/region profile is disabled')
+        if not any(x.get('enabled') and x.get('detail_path') for x in policy.get('sources',[])):
+            raise HTTPException(400,'No enabled contact-first directory adapter for this niche. Use Local discovery and verification, or configure a public source.')
+        country=req.country if req.country not in ('','Unknown') else policy.get('country','UK')
+        job=ScrapeJob(query=f'[Contact-first] {query}',city=req.city,category=req.category,country=country,status='pending',
+                      task_payload=json.dumps({'provider':'contact_first','limit':limit,'mode':req.mode,'paid':False}))
+        db.add(job);db.commit();db.refresh(job)
+        background_tasks.add_task(run,job.id)
+        return {'job_id':job.id,'mode':req.mode,'message':'Free contact-first public directory discovery started. All candidates require the same strict gate.'}
     if req.provider == 'nhs_ods':
         from scrapers.nhs_directory import role_for, run
         if req.country.strip().lower() not in ('uk', 'united kingdom', 'gb'):
@@ -178,6 +192,9 @@ def recover_jobs():
                 payload=json.loads(job.task_payload or '{}')
                 if payload.get('provider')=='nhs_ods':
                     from scrapers.nhs_directory import run
+                    threading.Thread(target=run,args=(job.id,),daemon=True).start()
+                elif payload.get('provider')=='contact_first':
+                    from research.contact_first import run
                     threading.Thread(target=run,args=(job.id,),daemon=True).start()
                 elif payload.get('provider')=='local':
                     args=(job.id,job.query,job.city,job.category,job.country,payload['limit'],payload.get('mode','qualified'))

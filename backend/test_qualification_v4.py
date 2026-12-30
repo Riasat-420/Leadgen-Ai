@@ -54,7 +54,7 @@ class RegistryTests(unittest.IsolatedAsyncioTestCase):
         pages=[{'title':'Example Roofing Ltd', 'text':'Example Roofing Ltd. Registered number: 03049531. Exeter EX5 2GG'}]
         async def get(url):
             if url.endswith('/officers'):
-                return """<div class='appointment'><a href='/officers/abc/appointments'>FLAVIN, Nick</a><dl><dt>Role Active</dt><dd>Director</dd></dl></div><div class='appointment'><a href='/officers/def/appointments'>SMITH, Paul</a><dl><dt>Role Resigned</dt><dd>Director</dd></dl></div>"""
+                return """<div class='appointment-1'><a href='/officers/abc/appointments'>FLAVIN, Nick</a><dl><dt>Role Active</dt><dd>Director</dd></dl></div><div class='appointment-2'><a href='/officers/def/appointments'>SMITH, Paul</a><dl><dt>Role Resigned</dt><dd>Director</dd></dl></div>"""
             return '<h1>EXAMPLE ROOFING LIMITED</h1><dd id="company-status">Active</dd>'
         result=await lookup_registry(lead,pages,fetch=get)
         self.assertEqual(result['status'],'matched',result)

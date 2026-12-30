@@ -40,7 +40,7 @@ def local_match(lead,text):
 def parse_officers(content):
     soup=BeautifulSoup(content,'lxml')
     out=[]
-    for node in soup.select('.appointment'):
+    for node in soup.select('.appointment, div[class^="appointment-"]'):
         text=' '.join(node.stripped_strings)
         match=re.search(r'\bRole\s+Active\s+(Director|LLP Member|LLP Designated Member)\b',text,re.I)
         if not match:continue

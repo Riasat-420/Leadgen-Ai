@@ -2,6 +2,9 @@
 import re
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
+from research.niche_profiles import get_profile
+
+QUALIFICATION_VERSION = 5
 
 UK = {"uk","gb","united kingdom","england","scotland","wales","northern ireland"}
 ROLE = re.compile(r"\b(?:owner|founder|director|manager|chief|ceo|president|partner|principal|broker|head of)\b", re.I)
@@ -51,7 +54,7 @@ def phone(value,country=""):
         elif digits.startswith("44") and len(digits) in (11,12,13): digits="0"+digits[2:].lstrip("0")
         elif len(digits)==10 and digits[0] in "12378": digits="0"+digits
         if not re.fullmatch(r"0[123578]\d{8,9}",digits): return ""
-        if len(digits)!=11 and not digits.startswith("01"): return ""
+        if len(digits)!=11: return ""
     elif not 7<=len(digits)<=15:
         return ""
     return digits
@@ -100,6 +103,19 @@ def niche_match(requested, text, observed_category=""):
     for niche, aliases in ALIASES.items():
         if any(a in request for a in aliases):
             return bool(re.search(NICHES[niche],text,re.I))
+    policy=get_profile(requested)
+    policy_name=policy.get('name','')
+    policy_patterns={
+        'Finance':r"\b(?:financial (?:advice|adviser|advisor|services|planning)|accountancy|accountants?|bookkeeping|tax advisory|insurance broker|mortgage broker)\b",
+        'Plumbing':r"\b(?:plumb(?:er|ers|ing)|pipe repair|leak repair|drainage|heating installation)\b",
+        'Electrical':r"\b(?:electrician|electricians|electrical (?:contractor|installation|repair|services)|rewiring|electrical testing)\b",
+        'Construction':r"\b(?:construction|building contractors?|builders?|building services|renovations?)\b",
+        'HVAC':r"\b(?:hvac|air conditioning|ventilation|heating installation|heating contractors?)\b",
+        'Landscaping':r"\b(?:landscaping|landscapers?|landscape gardening|garden maintenance|garden design)\b",
+    }
+    if policy_name in policy_patterns:
+        if re.search(r"\b(?:supplier|merchant|manufacturer|wholesaler|materials store)\b",observed) and policy_name not in ('Finance',):return False
+        return bool(re.search(policy_patterns[policy_name],text,re.I))
     tokens=[x for x in norm(requested).split() if len(x)>2 and x not in {"and","the","company","business","services","agencies"}]
     return bool(tokens and all(re.search(r"\b"+re.escape(t.rstrip("s"))+r"\w*\b",text,re.I) for t in tokens))
 
@@ -142,16 +158,21 @@ def contact_evidence(lead, result):
             "decision_maker_email":email(getattr(lead,"decision_maker_email",None)),
             "decision_maker_phone":phone(getattr(lead,"decision_maker_phone",None),country)}
     evidence={}
+    excerpts={}
     people=result.get("people",[])
     name=getattr(lead,"decision_maker_name",None)
     for person in people:
         if not name_match(person.get("name"),name) or not ROLE.search(person.get("title","")) or not valid_source(person.get("source")): continue
         evidence["decision_maker_name"]=person["source"]
+        if person.get("evidence_excerpt"):excerpts["decision_maker_name"]=person["evidence_excerpt"]
         evidence["decision_maker_title"]=person["source"]
+        if person.get("evidence_excerpt"):excerpts["decision_maker_title"]=person["evidence_excerpt"]
         if values["decision_maker_email"] and not shared_email(values["decision_maker_email"]) and values["decision_maker_email"]==email(person.get("email")):
             evidence["decision_maker_email"]=person["source"]
+            if person.get("evidence_excerpt"):excerpts["decision_maker_email"]=person["evidence_excerpt"]
         if values["decision_maker_phone"] and values["decision_maker_phone"]==phone(person.get("work_phone"),country):
             evidence["decision_maker_phone"]=person["source"]
+            if person.get("evidence_excerpt"):excerpts["decision_maker_phone"]=person["evidence_excerpt"]
     for page in result.get("pages",[]):
         url=page.get("url")
         if not valid_source(url): continue
@@ -159,7 +180,7 @@ def contact_evidence(lead, result):
             evidence["business_email"]=url
         if values["business_phone"] and values["business_phone"] in {phone(v,country) for v in page.get("business_phones",[])}:
             evidence["business_phone"]=url
-    return {k:{"value":values.get(k) or getattr(lead,k,None), "source_url":v, "checked_at":datetime.now(timezone.utc).isoformat(), "basis":"official_website"} for k,v in evidence.items()}
+    return {k:{"value":values.get(k) or getattr(lead,k,None), "source_url":v, "checked_at":datetime.now(timezone.utc).isoformat(), "basis":"local_model_exact_excerpt" if k in excerpts else "official_website", **({"excerpt":excerpts[k]} if k in excerpts else {})} for k,v in evidence.items()}
 
 def assess(lead, checks):
     reasons=[]
@@ -173,30 +194,41 @@ def assess(lead, checks):
         "decision_maker_email":email(getattr(lead,"decision_maker_email",None)),
         "decision_maker_phone":phone(getattr(lead,"decision_maker_phone",None),country),
     }
+    policy=get_profile(checks.get("fit",{}).get("requested_category") or getattr(lead,"category",None))
+    if policy.get("enabled",True) is False: reasons.append("Niche/region profile is disabled")
+    phone_policy=policy.get("phone_policy","dual")
+    def proven(key):
+        value=fields[key]; item=evidence.get(key,{})
+        return bool(value and str(value).strip().casefold()==str(item.get("value") or "").strip().casefold() and valid_source(item.get("source_url")))
+    required=list(fields)
+    # Ecommerce still requires named, evidenced role, named work email and
+    # business email. One explicitly attributed direct work number suffices;
+    # a generic switchboard alone does not.
+    if phone_policy=="one_attributed": required.remove("business_phone")
     complete=0
-    for key,value in fields.items():
-        item=evidence.get(key,{})
-        if not value or str(value).strip().casefold()!=str(item.get("value") or "").strip().casefold() or not valid_source(item.get("source_url")):
-            reasons.append("Missing verified "+key.replace("_"," "))
+    for key in required:
+        if not proven(key): reasons.append("Missing verified "+key.replace("_"," "))
         else: complete+=1
+    if phone_policy=="one_attributed" and fields["business_phone"] and not proven("business_phone"):
+        reasons.append("Unverified extra business phone")
     if fields["business_phone"] and fields["business_phone"]==fields["decision_maker_phone"]: reasons.append("Business and decision-maker phones are identical")
     if fields["business_email"] and fields["business_email"]==fields["decision_maker_email"]: reasons.append("Business and decision-maker emails are identical")
     if shared_email(fields["decision_maker_email"]): reasons.append("Decision-maker email is a shared inbox")
     if not ROLE.search(str(fields["decision_maker_title"] or "")): reasons.append("Contact role is not a decision-maker")
-    if not checks.get("fit",{}).get("identity"): reasons.append("Company identity not verified on website")
-    if not checks.get("fit",{}).get("niche"): reasons.append("Requested niche not verified")
-    if not checks.get("fit",{}).get("geography"): reasons.append("Requested location not verified")
+    for field,why in (("identity","Company identity not verified on website"),("niche","Requested niche not verified"),("geography","Requested location not verified")):
+        if not checks.get("fit",{}).get(field): reasons.append(why)
     if not checks.get("website",{}).get("pages"): reasons.append("Official website not researched")
     if checks.get("pipeline",{}).get("status")=="failed": reasons.append("Research failed")
     if checks.get("duplicate"): reasons.append("Duplicate business")
-    score=round(100*(complete+int(bool(checks.get("fit",{}).get("identity")))+int(bool(checks.get("fit",{}).get("niche")))+int(bool(checks.get("fit",{}).get("geography"))))/9)
-    return {"status":"qualified" if not reasons else "needs_review","score":score,"reasons":reasons or ["All six contact fields, company identity, niche and location verified"],"version":2}
+    score=round(100*(complete+sum(int(bool(checks.get("fit",{}).get(k))) for k in ("identity","niche","geography")))/(len(required)+3))
+    return {"status":"qualified" if not reasons else "needs_review","score":score,"reasons":reasons or ["All required contact fields, company identity, niche and location verified"],"version":QUALIFICATION_VERSION,"profile":policy['name'],"phone_policy":phone_policy}
+
 
 # Import only hashed business identity keys from a user-authorized tracker.
 # No contact names, emails, or spreadsheet rows are retained by this feature.
-def exclusion_keys(name, website, business_phone, country="UK"):
+def exclusion_keys(name, website, business_phone, country="UK", business_email="", decision_email="", decision_phone=""):
     from hashlib import sha256
-    values=[("name",company_key(name)),("domain",host(website)),("phone",phone(business_phone,country))]
+    values=[("name",company_key(name)),("domain",host(website)),("phone",phone(business_phone,country)),("phone",phone(decision_phone,country)),("email",email(business_email)),("email",email(decision_email))]
     return {sha256(f"{kind}:{value}".encode()).hexdigest() for kind,value in values if value}
 
 def tracker_exclusions(rows):
@@ -209,6 +241,9 @@ def tracker_exclusions(rows):
     idx_name=find("companyname","businessname","company","organisation","organization","column1")
     idx_website=find("companywebsite","website","businesswebsite","companyurl")
     idx_phone=find("businessphone","companyphone","phone","telephone")
+    idx_email=find("businessemail","companyemail","email")
+    idx_dm_email=find("decisionmakeremail","decisionmakerworkemail")
+    idx_dm_phone=find("decisionmakerphone","decisionmakerworkphone","decisionmakermobile")
     if idx_name is None or (idx_website is None and idx_phone is None): return set(),0
     out=set(); count=0
     for cells in rows:
@@ -216,6 +251,6 @@ def tracker_exclusions(rows):
             return cells[idx] if idx is not None and idx<len(cells) else ""
         name=value(idx_name)
         if not name: continue
-        out.update(exclusion_keys(name,value(idx_website),value(idx_phone)))
+        out.update(exclusion_keys(name,value(idx_website),value(idx_phone),business_email=value(idx_email),decision_email=value(idx_dm_email),decision_phone=value(idx_dm_phone)))
         count+=1
     return out,count

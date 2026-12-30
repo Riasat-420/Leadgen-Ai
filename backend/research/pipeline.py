@@ -10,6 +10,7 @@ import json
 import math
 import os
 import re
+import time
 from typing import Any
 
 from ai.analyzer import analyze_lead
@@ -21,6 +22,10 @@ from scrapers.estate_agents import is_agency, search_agents, match_manager, clea
 from research.qualification import assess, contact_evidence, niche_match, geo_match, host, company_match, name_match, ROLE, phone, email, exclusion_keys
 from scrapers.site_crawler import apply_crawl
 from research.company_registry import lookup_registry, exact_named_mail
+from research.niche_profiles import get_profile
+from research.research_cache import cached_search,cached_crawl
+from research.directory_research import lookup_directory_contacts,apply_directory_contacts
+from research.local_model import enabled as local_model_enabled,find_candidates as local_model_candidates
 from research.openai_research import apply_research as apply_openai_research, credentials as openai_credentials, deep_research_lead
 
 
@@ -210,6 +215,7 @@ async def _job_signals(lead: Lead, searcher=None) -> tuple[str, dict]:
 async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None,
                       qualified_mode: bool = False, target: dict | None = None, preserve_status: bool = False) -> dict:
     """Run every configured public research check before a lead is surfaced."""
+    started=time.monotonic()
     original_status=lead.status
     target=target or {}
     # Preserve research the user has already had independently verified.
@@ -236,15 +242,23 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
     try:
         # 1. Website and public contact/social extraction.
         website_result = {'pages': [], 'people': [], 'emails': [], 'phones': [], 'socials': [], 'errors': [], 'status': 'no_website'}
-        crawler = website_crawler or crawl_with_fallback
-        searcher = public_searcher or public_search
+        async def crawler(url):
+            if website_crawler:return await website_crawler(url)
+            return await cached_crawl(crawl_with_fallback,url)
+        async def searcher(query,limit):
+            if public_searcher:return await public_searcher(query,limit)
+            return await cached_search(public_search,query,limit)
         job=db.get(ScrapeJob,lead.scrape_job_id) if getattr(lead,'scrape_job_id',None) else None
         requested_category=target.get('category') or (job.category if job else None) or lead.category
         requested_city=target.get('city') or (job.city if job else None) or lead.city or 'UK'
-        requested_country=target.get('country') or (job.country if job else None) or lead.country or 'UK'
+        policy=get_profile(requested_category)
+        requested_country=target.get('country') or (job.country if job else None) or lead.country
+        if not requested_country or str(requested_country).casefold() in {'unknown','global','remote'}:requested_country=policy.get('country','UK')
+        checks['niche_profile']={'name':policy['name'],'phone_policy':policy['phone_policy'],'country':requested_country}
+        if isinstance(prior,dict) and prior.get('directory_seed'):checks['directory_seed']=prior['directory_seed']
         if not lead.category and requested_category: lead.category=requested_category
         if not lead.city and requested_city: lead.city=requested_city
-        if not lead.country: lead.country=requested_country
+        if not lead.country or str(lead.country).casefold() in {"unknown","global","remote"}: lead.country=requested_country
         # Imported raw rows may not include a website. Resolve a public
         # official candidate only when the crawled evidence matches identity,
         # intended niche and location. Never fill an unverified URL.
@@ -307,11 +321,13 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
                 source=registry['source_url'];source_urls.append(source)
                 match=exact_named_mail(person['name'],website_result.get('emails',[]),host(lead.website))
                 if match and match!=email(lead.email):lead.decision_maker_email=match
+        if registry.get('status')=='matched' and lead.decision_maker_name and not all((lead.decision_maker_email,lead.decision_maker_phone)):
+            website_result, _ = await _targeted_contact_research(lead,website_result,crawler,searcher)
+            source_urls.extend(p.get('url') for p in website_result.get('pages',[]))
         checks['company_registry']=registry
         # 2. Public decision-maker and social-profile search.
         decision_query = (f'"{lead.business_name}" founder owner director CEO '
                           f'site:linkedin.com/in OR site:linkedin.com/company OR site:facebook.com OR site:instagram.com')
-        searcher = public_searcher or public_search
         try:
             agency = is_agency(lead)
             if agency:
@@ -368,6 +384,16 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
             )],
         }
 
+        # Optional, explicitly enabled local inference assists only extraction
+        # from already crawled official pages for a known person. It cannot
+        # invent contacts, change identity, or use paid APIs.
+        checks['local_model']={'status':'disabled','paid':False}
+        if local_model_enabled() and lead.decision_maker_name and not all((lead.decision_maker_email,lead.decision_maker_phone)):
+            candidates=await local_model_candidates(website_result.get('pages',[]),host(lead.website),lead.decision_maker_name,country=lead.country or 'UK')
+            if candidates:
+                _merge_crawl(website_result,{'people':candidates})
+                apply_crawl(lead,website_result)
+            checks['local_model']={'status':'evidence_found' if candidates else 'no_verified_candidate','candidates':len(candidates),'paid':False}
         # Evidence for each field, rather than credit for a name alone.
         checks['contact_evidence']=contact_evidence(lead,website_result)
         # Company-registry evidence establishes the active business role only.
@@ -413,17 +439,34 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
             'geography':geo_match(requested_country,requested_city,lead.address,website_text),
             'requested_category':requested_category,'requested_city':requested_city,'requested_country':requested_country,
         }
+        # Public industry directory search after official identity and role evidence.
+        # A directory can fill a missing named route, but not substitute for
+        # official website identity, geography or niche evidence.
+        if all(checks['fit'].get(k) for k in ('identity','niche','geography')) and not all((lead.decision_maker_name,lead.decision_maker_email,lead.decision_maker_phone)):
+            try:directory=await asyncio.wait_for(lookup_directory_contacts(lead,requested_category,searcher,seed_url=prior.get('directory_seed') if isinstance(prior,dict) else None,verified_person={'name':lead.decision_maker_name,'title':lead.decision_maker_title} if checks['contact_evidence'].get('decision_maker_name') and checks['contact_evidence'].get('decision_maker_title') else None),timeout=55)
+            except Exception as exc:directory={'status':'unavailable','matches':[],'pages_checked':0,'errors':[{'error':type(exc).__name__}],'paid':False}
+            changed=apply_directory_contacts(lead,checks,directory)
+            checks['directory_research']={'status':directory['status'],'pages_checked':directory['pages_checked'],'errors':directory['errors'],'new_fields':changed,'paid':False}
+            for item in checks['contact_evidence'].values():
+                if item.get('basis')=='matched_public_directory_contact_card':source_urls.append(item['source_url'])
+        else:
+            checks['directory_research']={'status':'not_needed','pages_checked':0,'new_fields':[],'paid':False}
         if getattr(lead,'id',None):
             exclusions=db.query(Setting).filter_by(key='tracker_exclusion_keys_v2').first()
-            if exclusions and exclusion_keys(lead.business_name,lead.website,lead.phone,lead.country or 'UK') & set(json.loads(exclusions.value or '[]')):
+            if exclusions and exclusion_keys(lead.business_name,lead.website,lead.phone,lead.country or 'UK',business_email=lead.email,decision_email=lead.decision_maker_email,decision_phone=lead.decision_maker_phone) & set(json.loads(exclusions.value or '[]')):
                 checks['duplicate']={'source':'imported master tracker'}
             domain=host(lead.website)
             number=phone(lead.phone,lead.country or '')
             from research.qualification import company_key
             # Only qualify one record per domain/business phone. Shared team
             # domains are deliberately held for review, not deleted.
-            for other in db.query(Lead.id,Lead.website,Lead.phone,Lead.business_name).filter(Lead.id<lead.id).all():
-                if (domain and host(other.website)==domain) or (number and phone(other.phone,lead.country or '')==number):
+            name=company_key(lead.business_name)
+            business_mail=email(lead.email)
+            dm_mail=email(lead.decision_maker_email)
+            dm_number=phone(lead.decision_maker_phone,lead.country or '')
+            for other in db.query(Lead.id,Lead.website,Lead.phone,Lead.business_name,Lead.email,Lead.decision_maker_email,Lead.decision_maker_phone,Lead.country).filter(Lead.id<lead.id).all():
+                other_country=(other.country or lead.country or 'UK')
+                if (domain and host(other.website)==domain) or (number and phone(other.phone,other_country)==number) or (name and name==company_key(other.business_name)) or (business_mail and email(other.email)==business_mail) or (dm_mail and email(other.decision_maker_email)==dm_mail) or (dm_number and phone(other.decision_maker_phone,other_country)==dm_number):
                     checks['duplicate']={'existing_lead_id':other.id}
                     break
         # 3. Hiring signals from JobSpy and public search fallbacks.
@@ -441,6 +484,7 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
         _append_sources(lead, source_urls)
         checks['contact_quality'] = assess(lead,{**checks,'duplicate':None})
         checks['qualification'] = _auto_qualify(lead, checks, qualified_mode)
+        checks['run_metrics']={'elapsed_seconds':round(time.monotonic()-started,2),'paid':False,'revision':5}
         lead.research_checks = json.dumps(_json_safe(checks), ensure_ascii=False)
         required_failed = (
             (RESEARCH_GATE_REQUIRE_WEBSITE and checks['website'].get('status') in {'failed', 'no_website'})
@@ -468,7 +512,7 @@ def process_job_leads(job_id: int, qualified_mode: bool = False, force: bool = F
     """Research a job's leads with bounded concurrency and independent sessions."""
     with SessionLocal() as db:
         leads = db.query(Lead.id, Lead.research_status, Lead.qualification_status, Lead.research_checks).filter(Lead.scrape_job_id == job_id).all()
-        lead_ids = [lead_id for lead_id, status, qualification, checks in leads if force or status != 'completed' or qualification != 'qualified' or '"version": 2' not in (checks or '')]
+        lead_ids = [lead_id for lead_id, status, qualification, checks in leads if force or status != 'completed' or qualification != 'qualified' or '"version": 5' not in (checks or '')]
 
     async def process_all():
         semaphore = asyncio.Semaphore(3)
@@ -530,6 +574,7 @@ def process_existing_leads(ids, target, progress):
                         # Next 100 advances instead of repeatedly selecting it.
                         checks=json.loads(lead.research_checks or '{}')
                         checks['existing_qualification_checked']=True
+                        checks['existing_qualification_revision']=5
                         lead.research_checks=json.dumps(checks,ensure_ascii=False)
                         db.commit()
                         progress('qualified' if lead.qualification_status=='qualified' and lead.research_status=='completed' else 'review')
