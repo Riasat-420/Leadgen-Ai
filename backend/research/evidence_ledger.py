@@ -59,11 +59,8 @@ def urls(raw):
         if u not in out:out.append(u)
     return out
 def fresh(stamp,days=30):
-    try:
-        d=dt.datetime.fromisoformat(str(stamp).replace('Z','+00:00'))
-        if d.tzinfo is None:d=d.replace(tzinfo=dt.timezone.utc)
-        return 0<=(dt.datetime.now(dt.timezone.utc)-d).total_seconds()<=days*86400+86400
-    except (ValueError,TypeError):return False
+    from research.safeguards import fresh as valid_time
+    return valid_time(stamp,days)
 def source_value(lead,k,v):
     n=normalize(k,v)
     if not n:return ''
@@ -91,7 +88,9 @@ def as_proof(e,lead):
     # for strict assess; never upgrade old evidence to a new check date.
     if not value or normalize(e.field,value)!=e.normalized:return None
     if not source_value(lead,e.field,value) or not fresh(e.checked_at):return None
-    return {'value':normalize(e.field,value) if 'email' in e.field or 'phone' in e.field else value,'source_url':e.source_url,'checked_at':e.checked_at,'basis':e.basis,'provenance':e.provenance}
+    try: excerpt=json.loads(e.fit_context or '{}').get('excerpt')
+    except (TypeError,ValueError,AttributeError):excerpt=None
+    return {**({'excerpt':excerpt} if excerpt else {}),'value':normalize(e.field,value) if 'email' in e.field or 'phone' in e.field else value,'source_url':e.source_url,'checked_at':e.checked_at,'basis':e.basis,'provenance':e.provenance}
 def reuse(db,lead,checks,rows=None):
     rows=saved(db,lead) if rows is None else rows
     evidence=checks.setdefault('contact_evidence',{});reused=[];contexts=[]
@@ -134,7 +133,7 @@ def save_live(db,lead,checks):
     for k,e in checks.get('contact_evidence',{}).items():
         if k not in FIELDS or not isinstance(e,dict) or not e.get('checked_at') or 'workbook' in str(e.get('basis','')) or 'prior_research' in str(e.get('provenance','')):continue
         if normalize(k,val(lead,FIELDS[k]))!=normalize(k,e.get('value')):continue
-        count+=store(db,lead,k,e['value'],e.get('source_url'),e['checked_at'],e.get('basis','live_research'),'v7_live_public_source',fit)
+        count+=store(db,lead,k,e['value'],e.get('source_url'),e['checked_at'],e.get('basis','live_research'),'v7_live_public_source',{**fit,'excerpt':str(e.get('excerpt') or '')[:700]})
     return count
 def requalify(lead,checks):
     # Historical proof may be independently sourced without being fetched

@@ -158,7 +158,18 @@ async function startScrape() {
     if(provider==='apify'&&(!Number.isFinite(max_charge_usd)||max_charge_usd<=0))throw new Error('Enter a positive maximum USD spend for Apify.');
     const allow_paid=provider==='apify'&&confirm('Approve this paid Apify research run with a maximum spend of $'+max_charge_usd.toFixed(2)+' USD?');
     if(provider==='apify'&&!allow_paid)return;
-    const res = await API.startScrape({ category, keywords, city, country, max_results: maxResults, provider, mode, allow_paid, ...(provider==='apify'?{max_charge_usd}:{}) });
+    let res;
+    if(provider==='approved_websites'){
+      const file=document.getElementById('caller-seeds').files[0];
+      if(!file||!document.getElementById('caller-approved').checked)throw new Error('Choose an authorised website CSV and confirm permission.');
+      if(!/^(uk|united kingdom|gb)$/i.test(country)||!/^(uk|united kingdom|gb|nationwide)$/i.test(city)||keywords)throw new Error('Website batches use the UK-wide input list. Select UK and clear optional keywords.');
+      const form=new FormData();
+      form.append('category',category);form.append('file',file);form.append('limit',maxResults);form.append('approved','true');
+      const response=await fetch('/api/callers/start',{method:'POST',body:form});
+      res=await response.json();
+      if(!response.ok)throw new Error(typeof res.detail==='string'?res.detail:'Unable to start the website batch.');
+      document.getElementById('caller-approved').checked=false;
+    }else res = await API.startScrape({ category, keywords, city, country, max_results: maxResults, provider, mode, allow_paid, ...(provider==='apify'?{max_charge_usd}:{}) });
     _activeJobId = res.job_id;
     const qStr = keywords ? `${category} ${keywords} in ${city}` : `${category} in ${city}`;
     toast(`${res.mode === 'qualified' ? 'Qualified batch' : 'Research batch'} started for "${qStr}"`, 'success');
@@ -216,19 +227,20 @@ function updateJobUI(job) {
       ${job.controls?.can_pause ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'pause')"><i data-lucide="pause"></i> Pause</button>` : ''}
       ${job.status === 'paused' ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'resume')"><i data-lucide="play"></i> Resume</button>` : ''}
       ${['running','paused','pending'].includes(job.status) ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'cancel')" style="color:var(--amber)"><i data-lucide="square"></i> Cancel</button>` : ''}
-      <a class="btn btn-sm" href="${API.jobExportUrl(job.id)}" download><i data-lucide="download"></i> Export</a>`;
+      <a class="btn btn-sm" href="${API.jobExportUrl(job.id)}" download><i data-lucide="download"></i> Research XLSX</a>`;
     if (window.lucide) lucide.createIcons();
   }
 
-  if(job.status==='running'||job.status==='paused'||job.status==='pending')document.getElementById('progress-text').textContent='Research progress: '+(job.eligible_candidates??job.leads_scraped??0)+' candidates; '+(job.contact_qualified_count??0)+' contact-qualified; '+(job.qualified_count??0)+' fully enriched';
+  if(job.status==='running'||job.status==='paused'||job.status==='pending')document.getElementById('progress-text').textContent='Research progress: '+(job.eligible_candidates??job.leads_scraped??0)+' candidates; '+(job.contact_qualified_count??0)+' contact-qualified; '+(job.agency_qualified_count??0)+' agency-qualified; '+(job.qualified_count??0)+' fully enriched';
+  if(job.mode==='caller')document.getElementById('progress-text').textContent=job.leads_scraped+' checked · '+job.leads_found+' / '+job.limit+' ready for screening · '+job.released+' released';
   if(job.status==='cancelled'){document.getElementById('progress-text').textContent='Job cancelled; saved results retained.';stopPolling();return;}
   if (job.status === 'completed') {
-    document.getElementById('progress-text').textContent = job.qualified_count == null
+    document.getElementById('progress-text').textContent = job.mode==='caller' ? (job.error_message||job.leads_found+' ready for screening. Open Exports to review.') : job.qualified_count == null
       ? `Complete — ${job.leads_found} leads found`
-      : `Complete - ${job.leads_found} target leads; ${job.contact_qualified_count ?? job.qualified_count} contact-qualified, ${job.qualified_count} fully enriched`;
+      : `Complete - ${job.leads_found} target leads; ${job.contact_qualified_count ?? job.qualified_count} contact-qualified, ${job.agency_qualified_count ?? 0} agency-qualified, ${job.qualified_count} fully enriched`;
     document.getElementById('progress-bar').style.width = '100%';
     document.getElementById('progress-pct').textContent = '100%';
-    toast(`Scrape complete — ${job.leads_found} leads collected!`, 'success');
+    toast(job.mode==='caller'?job.leads_found+' ready for screening':`Research complete — ${job.leads_found} found`, 'success');
     stopPolling();
     loadJobs();
   } else if (job.status === 'failed') {
@@ -290,7 +302,7 @@ async function loadJobs() {
               ${job.controls?.can_pause ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'pause')">Pause</button>` : ''}
               ${job.status === 'paused' ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'resume')">Resume</button>` : ''}
               ${['running','paused','pending'].includes(job.status) ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'cancel')" style="color:var(--amber)">Cancel</button>` : ''}
-              <a class="btn btn-sm" href="${API.jobExportUrl(job.id)}" download>Export</a>
+              <a class="btn btn-sm" href="${API.jobExportUrl(job.id)}" download>Research XLSX</a>
               <button class="btn btn-sm" onclick="openJobSpreadsheet(${job.id})">Spreadsheet</button>
               <button class="btn btn-sm" onclick="researchBatchDeeply(${job.id})">Deep research</button>
               ${job.status !== 'running' && job.status !== 'paused' && job.status !== 'pending' ? `<button class="btn btn-sm" onclick="controlJob(${job.id}, 'delete')" style="color:var(--red)">Delete</button>` : ''}
@@ -372,7 +384,7 @@ async function uploadTrackerExclusions(input) {
 
 // Discover Leads view: real controls and live summary, without altering the research engine.
 let discoverProfile=null,discoverTracker=null;
-const discoverSourceNames={hybrid:'Hybrid pilot / free',auto:'Auto / free-first',contact_first:'Professional directories',local:'Local maps + company sites',nhs_ods:'NHS directory (UK dental / GP)',apify:'Apify / paid'};
+const discoverSourceNames={approved_websites:'Approved company websites',hybrid:'Hybrid pilot / free',auto:'Auto / free-first',contact_first:'Professional directories',local:'Local maps + company sites',nhs_ods:'NHS directory (UK dental / GP)',apify:'Apify / paid'};
 function discoverValue(id){return document.getElementById(id)?.value?.trim()||''}
 function discoverText(id,value){const e=document.getElementById(id);if(e)e.textContent=value}
 function setupDiscoverView(){
@@ -400,9 +412,13 @@ function updateDiscoverSummary(){
  const category=discoverValue('scrape-category'),keywords=discoverValue('scrape-keywords'),city=discoverValue('scrape-city'),country=discoverValue('scrape-country');
  const matches=discoverProfile&&(discoverProfile.name.toLowerCase()===category.toLowerCase()||(discoverProfile.aliases||[]).some(a=>a.toLowerCase()===category.toLowerCase()));
  const supported=!!(matches&&discoverProfile.enabled!==false&&(discoverProfile.contact_adapters||[]).some(a=>['exp','tle','hortons','avenue','kw','nested'].includes(a)));
- const sourceAllows=['auto','contact_first','hybrid'].includes(provider),hybridSupported=provider==='hybrid'&&(category.toLowerCase().includes('real estate')||(category.toLowerCase().includes('ecommerce')&&/fashion|clothing|apparel|footwear|menswear|womenswear/i.test(keywords))),fallbackAllowed=(supported&&sourceAllows)||hybridSupported;
+ const approved=provider==='approved_websites';
+ document.getElementById('caller-inputs').hidden=!approved;
+ document.querySelectorAll('input[name="discover-mode"]').forEach(r=>r.disabled=approved);
+ if(approved)modeEl.value='caller';else if(modeEl.value==='caller')modeEl.value='qualified';
+ const sourceAllows=['auto','contact_first','hybrid'].includes(provider),fallbackAllowed=supported&&sourceAllows;
  const fallback=document.querySelector('input[name="discover-mode"][value="contact_qualified"]');
- if(fallback)fallback.disabled=!fallbackAllowed;
+ if(fallback)fallback.disabled=approved||!fallbackAllowed;
  if(modeEl.value==='contact_qualified'&&!fallbackAllowed)modeEl.value='qualified';
  document.querySelectorAll('input[name="discover-mode"]').forEach(r=>r.checked=r.value===modeEl.value);
  document.querySelectorAll('#view-scraper [data-source]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.source===provider)));
@@ -413,10 +429,9 @@ function updateDiscoverSummary(){
  const imported=discoverTracker?.imported_at&&Number.isFinite(Number(discoverTracker.records_read));
  const trackerText=imported?Number(discoverTracker.records_read).toLocaleString()+' records indexed':'No dated snapshot';
  discoverText('discover-summary-tracker',trackerText);discoverText('discover-tracker-short',trackerText);
- const one=matches&&discoverProfile.phone_policy==='one_attributed';
- const modeInfo={qualified:['Fully enriched',one?'Niche allows one attributed work phone; verify all other required fields':'Separate business and decision-maker work contacts'],contact_qualified:['Independent-owner fallback','Named work phone and email; strict contacts prioritized'],research:['Research only','Candidates retained for review, not counted as fully enriched']};
+ const modeInfo={caller:['Phone-backed research','Named UK decision-maker and suitable published work phone'],qualified:['Fully enriched','Separate business and decision-maker work contacts'],contact_qualified:['Independent-owner fallback','Named work phone and email; strict contacts prioritized'],research:['Research only','Candidates retained for review, not counted as fully enriched']};
  const info=modeInfo[modeEl.value]||modeInfo.qualified;
  discoverText('discover-summary-mode',info[0]);discoverText('discover-summary-mode-note',info[1]);
- discoverText('discover-mode-note',supported?(sourceAllows?'Contact-first supports named work-contact qualification for this niche.':'Switch to Auto or Professional directories to enable fallback.'):'Independent-owner fallback is available only for tested contact-first niche adapters; strict qualification and research-only are available.');
+ discoverText('discover-mode-note',approved?'Approved website batches use a published work phone and a current named role. Screening is separate.':supported?(sourceAllows?'Contact-first supports named work-contact qualification for this niche.':'Switch to Auto or Professional directories to enable fallback.'):'Independent-owner fallback is available only for tested contact-first niche adapters; strict qualification and research-only are available.');
  updatePaidCapVisibility()
 }

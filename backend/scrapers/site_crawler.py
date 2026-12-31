@@ -11,6 +11,8 @@ import httpx
 from bs4 import BeautifulSoup
 from scrapers.email_extractor import HEADERS, _extract_emails_from_html, JUNK_PATTERNS
 from config import SCRAPE_PROXY
+from research.safeguards import LIMITED, suitable
+from research.research_cache import CACHE
 from research.qualification import phone as verified_phone, email as verified_email, shared_email, name_match, ROLE as DECISION_ROLE
 
 CONTACT = re.compile(r'contact|about|team|people|leadership|staff|management|career|job|vacanc|hiring|get.in.touch|work.with.us|work.with|tender|partner|director|founder|our.story|who.we.are|our.company|meet.the|key.contacts|agents|consultants|office|branch', re.I)
@@ -75,6 +77,8 @@ def normalise_phone(value, country=''):
 
 
 async def public_url(url):
+    from research.safeguards import permitted_url
+    if not permitted_url(url):raise ValueError('Website not permitted for automated research')
     p = urlsplit(url)
     if p.scheme not in ('http', 'https') or not p.hostname or p.username or p.password:
         raise ValueError('Only public HTTP(S) websites are supported')
@@ -87,6 +91,7 @@ def parse_page(html, url):
     soup = BeautifulSoup(html, 'lxml')
     emails = [e for e in _extract_emails_from_html(html) if not JUNK_PATTERNS.search(e) and len(e) <= 100]
     phones, socials, links, people = [], [], [], []
+    product_url = None
     for a in soup.select('a[href]'):
         href = a.get('href', '')
         if href.lower().startswith('tel:'):
@@ -95,12 +100,46 @@ def parse_page(html, url):
         host = (urlsplit(absolute).hostname or '').lower()
         if any(host == d or host.endswith('.'+d) for d in ('linkedin.com','facebook.com','instagram.com','x.com','twitter.com')):
             socials.append(absolute)
+        # One linked product detail page can prove that a store accepts orders.
+        # Never request a cart action, checkout, search or account URL.
+        if not product_url and re.fullmatch(r'/products?/[a-zA-Z0-9_-]+/?',urlsplit(absolute).path):
+            if (host.removeprefix('www.')==(urlsplit(url).hostname or '').removeprefix('www.')
+                    and urlsplit(absolute).scheme=='https' and not urlsplit(absolute).query):
+                product_url=canonical_contact_url(absolute)
         if contact_candidate(absolute) and not re.search(r'login|sign.in|logout|privacy|cookies?|terms',absolute,re.I):
             links.append(canonical_contact_url(absolute))
     # Read visible work-contact details, not just clickable links.
     visible = soup.get_text(" ", strip=True)
     phone_pattern = re.compile(r"(?<![\d\w])(?:\+44\s*(?:\(0\)\s*)?|0044\s*|0)(?:\(?\d{2,5}\)?[\s.-]*)\d{3,4}[\s.-]*\d{3,4}(?!\d)")
     phones.extend(phone_pattern.findall(visible))
+    # Capture purpose near each actual number. A footer elsewhere on the
+    # page must not turn a privacy or applicant line into a sales route.
+    phone_context = {}
+    denied = set()
+    for node in soup.select('a[href^="tel:"],p,li,td,span,div,address'):
+        text = node.get_text(' ', strip=True)
+        href = node.get('href', '')
+        if len(text) > 250 and not href.startswith('tel:'):
+            continue
+        values = phone_pattern.findall(text)
+        if href.startswith('tel:'):
+            values.append(href[4:].split('?')[0])
+        if not values:
+            continue
+        context = text
+        if node.parent and node.parent.name not in ('body','html','main'):
+            parent = node.parent.get_text(' ',strip=True)
+            if len(parent) <= 180 and len(set(phone_pattern.findall(parent))) <= 1:
+                context = parent
+        context = ' '.join((context, node.get('aria-label',''), node.get('title',''), href)).strip()
+        for raw in values:
+            number = verified_phone(raw,'UK')
+            if not number:
+                continue
+            if LIMITED.search(context):
+                denied.add(number)
+            if number not in phone_context or len(context) > len(phone_context[number]):
+                phone_context[number] = context[:400]
     def walk(obj):
         if isinstance(obj, list):
             for item in obj: walk(item)
@@ -117,6 +156,7 @@ def parse_page(html, url):
                     person['work_phone']=obj['telephone']
                 if isinstance(obj.get('sameAs'),str): person['socials']=[obj['sameAs']]
                 elif isinstance(obj.get('sameAs'),list): person['socials']=[v for v in obj['sameAs'] if isinstance(v,str)]
+                person['evidence_excerpt']=json.dumps({k:obj.get(k) for k in ('name','jobTitle','telephone','email','contactPoint') if obj.get(k)},ensure_ascii=False)[:700]
                 people.append(person)
             for v in obj.values():
                 if isinstance(v, (dict, list)): walk(v)
@@ -193,6 +233,7 @@ def parse_page(html, url):
             personal=[e for e in es if not shared_email(e)]
             person={'name':name,'title':title,'email':personal[0] if len(personal)==1 else '', 'source':url}
             individual_ps=[v for v in ps if (verified_phone(v,'UK') or re.sub(r'\D','',v)) not in office_keys]
+            person['evidence_excerpt']=(text+' '+' '.join(a['href'] for a in card.select('a[href^="tel:"],a[href^="mailto:"]')))[:700]
             if len(individual_ps)==1: person['work_phone']=individual_ps[0]
             social=[]
             for a in card.select('a[href]'):
@@ -239,6 +280,7 @@ def parse_page(html, url):
             pe={'name':candidate,'title':title,'email':ems[0] if len(ems)==1 else '', 'source':url}
             if len(nums)==1:pe['work_phone']=nums[0]
             if pe.get('email') or pe.get('work_phone'):
+                pe['evidence_excerpt']=' '.join([raw,title,*ems,*nums])[:700]
                 people.append(pe)
                 if pe.get('email'):personal_emails.add(pe['email'])
                 if pe.get('work_phone'):personal_phones.add(verified_phone(pe['work_phone'],'UK') or re.sub(r'\D','',pe['work_phone']))
@@ -250,7 +292,7 @@ def parse_page(html, url):
         if person.get('work_phone'):
             key=verified_phone(person['work_phone'],'UK') or re.sub(r'\D','',person['work_phone'])
             owners.setdefault(key,set()).add(person.get('name','').strip().casefold())
-    shared_keys=office_keys|{k for k,names in owners.items() if len(names)>1}
+    shared_keys=office_keys|denied|{k for k,names in owners.items() if len(names)>1}
     for person in people:
         if person.get('work_phone') and (verified_phone(person['work_phone'],'UK') or re.sub(r'\D','',person['work_phone'])) in shared_keys:
             person.pop('work_phone',None)
@@ -270,7 +312,7 @@ def parse_page(html, url):
         _, values=find_card_contacts(area)
         general_phone_candidates.extend(values)
     general_phone_candidates.extend(v for v in phones if (verified_phone(v,'UK') or re.sub(r'\D','',v)) in shared_keys)
-    business_phones=list(dict.fromkeys(v for v in general_phone_candidates if (verified_phone(v,'UK') or re.sub(r'\D','',v)) not in personal_phones))
+    business_phones=list(dict.fromkeys(v for v in general_phone_candidates if verified_phone(v,'UK') not in denied and (verified_phone(v,'UK') or re.sub(r'\D','',v)) not in personal_phones))
     # Prefer a conventional contact path and root-contained official links.
     # Never rely on unverified data from another site.
 
@@ -283,13 +325,17 @@ def parse_page(html, url):
         link=urlsplit(urljoin(url,a.get('href','')))
         m=re.fullmatch(r'/company/('+NUMBER+r')(?:/officers)?/?',link.path,re.I)
         if link.hostname=='find-and-update.company-information.service.gov.uk' and m:company_numbers.append(m[1].upper())
-    return {'company_numbers':list(dict.fromkeys(company_numbers)), 'emails':list(dict.fromkeys(emails)), 'phones':list(dict.fromkeys(phones)), 'business_emails':list(dict.fromkeys(business_emails)), 'business_phones':list(dict.fromkeys(business_phones)), 'socials':list(dict.fromkeys(socials)), 'people':people, 'links':links, 'title':soup.title.get_text(' ', strip=True) if soup.title else '', 'description':meta.get('content','') if meta else '', 'text':text[:14000], 'has_contact_form':bool(soup.select('form input, form textarea'))}
+    # Require a transactional control and a product signal, not a generic shop link.
+    cart=soup.select_one('form[action*="/cart/add"],button[name="add"],[data-add-to-cart],a[href$="/basket"],a[href$="/cart"]')
+    product=soup.select_one('[itemtype*="schema.org/Product"],a[href*="/products/"],a[href*="/product/"],[itemprop="price"]')
+    retail_excerpt=' | '.join(str(node).split('>',1)[0][:220]+'>' for node in (cart,product) if node)
+    return {'product_url':product_url,'phone_context':phone_context,'retail_controls':bool(cart and product),'retail_excerpt':retail_excerpt,'company_numbers':list(dict.fromkeys(company_numbers)), 'emails':list(dict.fromkeys(emails)), 'phones':list(dict.fromkeys(phones)), 'business_emails':list(dict.fromkeys(business_emails)), 'business_phones':list(dict.fromkeys(business_phones)), 'socials':list(dict.fromkeys(socials)), 'people':people, 'links':links, 'title':soup.title.get_text(' ', strip=True) if soup.title else '', 'description':meta.get('content','') if meta else '', 'text':text[:14000], 'has_contact_form':bool(soup.select('form input, form textarea'))}
 
 
 def fetched_urls(result):return [p["url"] for p in result.get("pages",[]) if p.get("url")]
 
 
-async def crawl_website(url, max_pages=6, budget=28):
+async def crawl_website(url, max_pages=6, budget=28, *, paced=False, verify_store=False):
     result = {'status':'failed', 'pages':[], 'emails':[], 'phones':[], 'socials':[], 'people':[], 'errors':[]}
     if not url:
         result['status']='no_website'
@@ -300,20 +346,24 @@ async def crawl_website(url, max_pages=6, budget=28):
     except ValueError:
         result['errors'].append({'url':url,'error':'Invalid website URL'})
         return result
+    product_url = None
     queue, seen, fetched = [canonical_contact_url(url) or url], set(), set()
     rules={}
     async def crawl():
-        nonlocal queue
+        nonlocal queue, product_url
         async with httpx.AsyncClient(headers=HEADERS, timeout=7, follow_redirects=False,
                                      proxy=SCRAPE_PROXY or None) as client:
             async def allowed(target):
                 p=urlsplit(target);root=f'{p.scheme}://{p.netloc}'
                 if root not in rules:
                     await public_url(root)
+                    if paced:await CACHE.rate_limit(root,2)
                     res=await client.get(root+'/robots.txt')
                     if res.status_code not in (200,404):return False
                     rp=RobotFileParser();rp.parse(res.text[:200000].splitlines() if res.status_code==200 else [])
                     rules[root]=rp
+                if paced:
+                    await CACHE.rate_limit(root,max(2,rules[root].crawl_delay('*') or 0))
                 return rules[root].can_fetch('*',target)
             while queue and len(seen) < max_pages:
                 target=queue.pop(0);key=contact_url_key(target)
@@ -329,6 +379,7 @@ async def crawl_website(url, max_pages=6, budget=28):
                         response=await client.get(target)
                         if response.is_redirect:
                             target=urljoin(target,response.headers['location'])
+                            if paced and urlsplit(target).scheme!='https':break
                             if (urlsplit(target).hostname or '').removeprefix('www.').lower()!=domain:break
                             continue
                         break
@@ -342,19 +393,29 @@ async def crawl_website(url, max_pages=6, budget=28):
                     actual=str(response.url);actual_key=contact_url_key(actual)
                     if actual_key in fetched:continue
                     fetched.add(actual_key)
+                    if re.search(r'<title[^>]*>\s*(?:just a moment|access denied|captcha|verify you are human)',response.text[:8000],re.I):
+                        result['errors'].append({'url':actual,'error':'challenge'})
+                        break
                     data=parse_page(response.text[:2_000_000],actual)
                     result['pages'].append({'url':actual,**{k:v for k,v in data.items() if k!='links'}})
                     for k in ('emails','phones','socials','people'):
                         for value in data[k]:
                             if value not in result[k]:result[k].append(value)
-                    if (any(p.get('email') and p.get('work_phone') for p in result['people']) and
+                    if verify_store and not product_url:
+                        product_url=data.get('product_url')
+                    need_product=bool(verify_store and product_url and not any(
+                        pg.get('retail_controls') or re.search(r'\b(?:add to (?:cart|basket|bag)|secure checkout)\b',pg.get('text',''),re.I)
+                        for pg in result['pages']))
+                    if not need_product and (any(p.get('email') and p.get('work_phone') for p in result['people']) and
                             any(p.get('business_emails') for p in result['pages']) and
                             any(p.get('business_phones') for p in result['pages'])):break
                     host=(urlsplit(actual).hostname or '').removeprefix('www.').lower()
                     queue=ordered_contact_links(data['links']+queue,host,[*fetched_urls(result),actual])
                     queue=[u for u in queue if contact_url_key(u) not in seen]
+                    if need_product and contact_url_key(product_url) not in seen:
+                        queue.insert(min(len(queue),2,max(0,max_pages-len(seen)-1)),product_url)
                     # Guess only if a home page has no published contact/about links.
-                    if len(result['pages'])==1 and not queue and not urlsplit(actual).path.strip('/'):
+                    if not paced and len(result['pages'])==1 and not queue and not urlsplit(actual).path.strip('/'):
                         queue=ordered_contact_links([urljoin(actual,'/contact'),urljoin(actual,'/about')],host,[actual])
                 except Exception as exc:
                     result['errors'].append({'url':target,'error':str(getattr(getattr(exc,'response',None),'status_code','') or type(exc).__name__)})
@@ -435,6 +496,7 @@ def apply_crawl(lead, result):
     if verified_email(lead.email) in personal_emails: lead.email=None
     if normalise_phone(lead.phone,country) in personal_phones: lead.phone=None
     if business_emails and (not lead.email or (pages and verified_email(lead.email) not in business_emails)): lead.email=business_emails[0]
+    business_phones.sort(key=lambda n: not suitable(n))
     if business_phones and normalise_phone(lead.phone,country) not in business_phones: lead.phone=business_phones[0]
     if lead.phone: lead.phone=normalise_phone(lead.phone,country) or None
     if lead.decision_maker_phone: lead.decision_maker_phone=normalise_phone(lead.decision_maker_phone,country) or None

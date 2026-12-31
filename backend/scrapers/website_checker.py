@@ -42,7 +42,8 @@ def check_website(url: Optional[str]) -> dict:
         "has_booking": False,
     }
 
-    if not url or not url.startswith("http"):
+    from research.safeguards import check_request, permitted_url
+    if not permitted_url(url):
         return result
 
     result["has_ssl"] = url.startswith("https://")
@@ -51,7 +52,7 @@ def check_website(url: Optional[str]) -> dict:
         start = time.time()
         with httpx.Client(
             timeout=15,
-            follow_redirects=True,
+            follow_redirects=True, event_hooks={'request':[check_request]},
             headers=HEADERS,
         ) as client:
             response = client.get(url)

@@ -21,7 +21,9 @@ async def enhance(rec,checks):
             try:
                 result=await asyncio.wait_for(firecrawl_scrape(url,max_pages=2,request_timeout=5),timeout=14)
                 if result.get('pages'):return result
-            except Exception:pass
+            except Exception as exc:
+                if getattr(getattr(exc,'response',None),'status_code',None) in (401,403,429):
+                    return {'pages':[], 'status':'blocked'}
         return await crawl_website(url,max_pages=2,budget=10)
     pages=[];result={}
     if valid_source(website) and host(website)!=host(rec['source']):
@@ -65,9 +67,12 @@ async def enhance(rec,checks):
         except Exception:pass
     checks['social_profiles']={'status':'found' if rec['socials'] else 'no_results','urls':rec['socials'],'evidence':social_evidence}
 
-def tracker(db):
-    out=set()
-    for key in ('tracker_exclusion_keys_v2','prior_batch_exclusion_keys_v6'):
+def tracker(db,delivery_except=None):
+    from database import CallerDelivery
+    query=db.query(CallerDelivery.key)
+    if delivery_except is not None:query=query.filter(CallerDelivery.job_id!=delivery_except)
+    out={k for (k,) in query}
+    for key in ('tracker_exclusion_keys_v2','prior_batch_exclusion_keys_v6','tracker_current_keys'):
         x=db.query(Setting).filter_by(key=key).first()
         if x:
             try:out.update(json.loads(x.value or '[]'))

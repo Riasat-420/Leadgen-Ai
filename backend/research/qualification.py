@@ -3,6 +3,7 @@ import re
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from research.niche_profiles import get_profile
+from research.safeguards import suitable, fresh
 
 QUALIFICATION_VERSION = 5
 
@@ -95,7 +96,7 @@ def niche_match(requested, text, observed_category=""):
         if re.search(r"\b(?:roofing supply store|roofing supplies|roofing supplier|roofing merchant|building materials supplier|roofing materials store|roofing manufacturer|wholesaler|hardware store)\b",observed): return False
         if not re.search(NICHES["roofing"],text,re.I): return False
         supplier=bool(re.search(r"\b(?:roofing supplies|roofing merchant|roofing supplier|roofing materials supplier|roofing products supplier|buy roofing materials|add to basket|trade counter)\b",text,re.I))
-        contractor=bool(re.search(r"\b(?:we (?:install|repair|replace|fit|undertake)|our (?:roofers|roofing team|installation team)|roof repairs?|roof replacement|roofing contractor|roofing installation)\b",text,re.I))
+        contractor=bool(re.search(r"\b(?:we (?:install|repair|replace|fit|undertake)|our (?:roofers|roofing team|installation team)|roof repairs?|roof replacement|roofing contractors?|roofing installation)\b",text,re.I))
         return contractor and not (supplier and not re.search(r"\b(?:we (?:install|repair|replace|fit|undertake)|our (?:roofers|roofing team|installation team))\b",text,re.I))
     if any(a in request for a in ALIASES["real estate"]):
         if re.search(r"\b(?:mortgage broker|mortgage lender|property developer|construction company|housing association|building materials|real estate developer)\b",observed):return False
@@ -163,6 +164,7 @@ def contact_evidence(lead, result):
     name=getattr(lead,"decision_maker_name",None)
     for person in people:
         if not name_match(person.get("name"),name) or not ROLE.search(person.get("title","")) or not valid_source(person.get("source")): continue
+        if norm(person.get("title"))!=norm(getattr(lead,"decision_maker_title","")):continue
         evidence["decision_maker_name"]=person["source"]
         if person.get("evidence_excerpt"):excerpts["decision_maker_name"]=person["evidence_excerpt"]
         evidence["decision_maker_title"]=person["source"]
@@ -178,9 +180,13 @@ def contact_evidence(lead, result):
         if not valid_source(url): continue
         if values["business_email"] and values["business_email"] in {email(e) for e in page.get("business_emails",[])}:
             evidence["business_email"]=url
+            if values["business_email"] in {email(x) for x in page.get("emails",[])}:
+                excerpts["business_email"]=values["business_email"]
         if values["business_phone"] and values["business_phone"] in {phone(v,country) for v in page.get("business_phones",[])}:
             evidence["business_phone"]=url
-    return {k:{"value":values.get(k) or getattr(lead,k,None), "source_url":v, "checked_at":datetime.now(timezone.utc).isoformat(), "basis":"local_model_exact_excerpt" if k in excerpts else "official_website", **({"excerpt":excerpts[k]} if k in excerpts else {})} for k,v in evidence.items()}
+            context=page.get("phone_context",{}).get(values["business_phone"])
+            if context:excerpts["business_phone"]=context
+    return {k:{"value":values.get(k) or getattr(lead,k,None), "source_url":v, "checked_at":datetime.now(timezone.utc).isoformat(), "basis":"official_website", **({"excerpt":excerpts[k]} if k in excerpts else {})} for k,v in evidence.items()}
 
 def assess(lead, checks):
     reasons=[]
@@ -200,21 +206,17 @@ def assess(lead, checks):
     def proven(key):
         value=fields[key]; item=evidence.get(key,{})
         match=bool(value and str(value).strip().casefold()==str(item.get("value") or "").strip().casefold() and valid_source(item.get("source_url")))
-        if match and checks.get('independent_contact'):
-            from research.contact_v6 import evidence_fresh
-            match=evidence_fresh(item)
+        if match and 'phone' in key:
+            match=suitable(value,item.get('excerpt',''),direct=key=='decision_maker_phone')
+        if match:
+            match=fresh(item.get('checked_at'))
         return match
     required=list(fields)
-    # Ecommerce still requires named, evidenced role, named work email and
-    # business email. One explicitly attributed direct work number suffices;
-    # a generic switchboard alone does not.
-    if phone_policy=="one_attributed": required.remove("business_phone")
+    # A single attributable route can qualify for Contact, never Full.
     complete=0
     for key in required:
         if not proven(key): reasons.append("Missing verified "+key.replace("_"," "))
         else: complete+=1
-    if phone_policy=="one_attributed" and fields["business_phone"] and not proven("business_phone"):
-        reasons.append("Unverified extra business phone")
     if fields["business_phone"] and fields["business_phone"]==fields["decision_maker_phone"]: reasons.append("Business and decision-maker phones are identical")
     if fields["business_email"] and fields["business_email"]==fields["decision_maker_email"]: reasons.append("Business and decision-maker emails are identical")
     if shared_email(fields["decision_maker_email"]): reasons.append("Decision-maker email is a shared inbox")

@@ -146,7 +146,8 @@ def extract_emails_from_website(url: Optional[str], timeout: int = 10) -> Option
     Visit a business website and extract the best contact email.
     Returns a single email string or None.
     """
-    if not url or not url.startswith("http"):
+    from research.safeguards import check_request, permitted_url
+    if not permitted_url(url):
         return None
 
     parsed = urlparse(url)
@@ -160,11 +161,12 @@ def extract_emails_from_website(url: Optional[str], timeout: int = 10) -> Option
         timeout=timeout,
         follow_redirects=True,
         headers=HEADERS,
-        verify=False,
+        event_hooks={'request':[check_request]},
     ) as client:
         for page_url in pages_to_check:
             try:
                 resp = client.get(page_url)
+                if resp.status_code in (401,403,429):break
                 if resp.status_code == 200:
                     found = _extract_emails_from_html(resp.text)
                     all_emails.extend(found)

@@ -14,6 +14,7 @@ from bs4 import BeautifulSoup
 from research.qualification import (phone,email,shared_email,host,norm,ROLE,valid_source,
     company_key,assess,explicit_non_uk_address)
 from research.research_cache import CACHE
+from research.safeguards import permitted_url, fresh, suitable
 from research.niche_profiles import get_profile
 from scrapers.site_crawler import public_url
 
@@ -60,18 +61,17 @@ def norm_person(v):return norm(v)
 def hashed(kind,v):return sha256(f'{kind}:{v}'.encode()).hexdigest() if v else ''
 def person_keys(name,dm_email,dm_phone):
     e=email(dm_email); p=phone(dm_phone,'UK')
-    keys={hashed('person',norm_person(name)),hashed('email',e),hashed('email',canon_mail(e)),hashed('phone',p)}
+    keys={hashed('email',e),hashed('email',canon_mail(e)),hashed('phone',p)}
     if canon_mail(e).endswith('@exp.uk.com'):keys.add(hashed('email',canon_mail(e).replace('@exp.uk.com','@expuk.com')))
     return keys-{''}
 def existing_keys(row):
     # Existing company records can contain the named work route in either field.
     keys=person_keys(getattr(row,'decision_maker_name',''),getattr(row,'decision_maker_email',''),getattr(row,'decision_maker_phone',''))
     keys|=person_keys('',getattr(row,'email',''),getattr(row,'phone',''))
-    if named(clean(getattr(row,'business_name',''))):keys.add(hashed('person',norm_person(row.business_name)))
     return keys
 def sources_for(category):
     p=get_profile(category)
-    return [x for x in p.get('contact_adapters',[]) if x in SOURCES] if p.get('enabled',True) else []
+    return [x for x in p.get('contact_adapters',[]) if x in SOURCES and permitted_url(SOURCES[x][0])] if p.get('enabled',True) else []
 def social_links(container, exclude=()):
     out=[]
     for a in container.select('a[href]') if container else []:
@@ -233,7 +233,7 @@ async def collect(category,city,country,*,reader=None,progress=None,stop=None,en
     if str(country).casefold() not in NATIONAL|{'england','scotland','wales','northern ireland'}:
         return [],{'errors':{'non_uk':1},'pages':{},'raw':0}
     reader=reader or PublicReader()
-    active=enabled or sources_for(category);raw=[];source_counts=Counter();pre_skipped=Counter();known_keys=known_keys or set()
+    active=sources_for(category) if enabled is None else enabled;raw=[];source_counts=Counter();pre_skipped=Counter();known_keys=known_keys or set()
     def geo(rec):
         if city.casefold().strip() in NATIONAL and country.casefold().strip() in NATIONAL:return True
         # Do not assume locations are in requested home nation without evidence.
@@ -285,22 +285,19 @@ async def collect(category,city,country,*,reader=None,progress=None,stop=None,en
             failures=0
             for url in list(dict.fromkeys(urls))[:250]:
                 if not await ready():break
-                slug=urlsplit(url).path.rstrip('/').rsplit('/',1)[-1]
-                if hashed('person',norm_person(slug)) in known_keys:
-                    pre_skipped[kind]+=1;continue
                 try:
                     await add(kind,PARSERS[kind](await reader.read(url),url));failures=0
                 except Exception:
                     reader.errors[kind]+=1;failures+=1
                     if failures>=3:break
         except Exception:reader.errors[kind]+=1
-    try:await asyncio.gather(*(source(k) for k in active if k in SOURCES))
+    try:await asyncio.gather(*(source(k) for k in active if k in SOURCES and permitted_url(SOURCES[k][0])))
     finally:await reader.close()
     # Discard within-source/cross-source duplicates; conflicting shared contact
     # routes are not safe to attribute to more than one named person.
     people={}; routes=Counter()
     for r in raw:
-        k=norm_person(r['name'])
+        k=(norm_person(r['name']),canon_mail(r['decision_maker_email']),phone(r['decision_maker_phone'],'UK'))
         if k not in people or len(r['socials'])+bool(r['business_phone'])>len(people[k]['socials'])+bool(people[k]['business_phone']):people[k]=r
     for r in people.values():
         routes[phone(r['decision_maker_phone'],'UK')]+=1;routes[canon_mail(r['decision_maker_email'])]+=1
@@ -328,7 +325,7 @@ def contact_assess(lead,checks):
         item=ev.get(k,{})
         value=normalizer(getattr(lead,k,None))
         if not value or value!=normalizer(item.get('value')) or not valid_source(item.get('source_url')):reasons.append('Missing verified '+k)
-        elif checks.get('independent_contact') and not evidence_fresh(item):reasons.append('Stale evidence for '+k)
+        elif not evidence_fresh(item):reasons.append('Stale evidence for '+k)
     if not ROLE.search(str(getattr(lead,'decision_maker_title','') or '')):reasons.append('Not a decision-maker role')
     if shared_email(getattr(lead,'decision_maker_email','')):reasons.append('Shared inbox')
     # Also invalidate previously persisted source-adapter evidence whose
@@ -337,6 +334,8 @@ def contact_assess(lead,checks):
                               not named_mail(getattr(lead,'decision_maker_email',''),getattr(lead,'decision_maker_name','')))
     if attribution_mismatch:reasons.append('Named email does not match decision-maker identity')
     dm=phone(getattr(lead,'decision_maker_phone',''),'UK')
+    if not suitable(dm,ev.get('decision_maker_phone',{}).get('excerpt',''),direct=True) or dm==phone(getattr(lead,'phone',''),'UK'):
+        reasons.append('Unsuitable or shared work phone')
     # Specific official source attests independently attributed local work dial.
     nested_direct=checks.get('source_adapter')=='nested' and checks.get('independent_contact') and host(ev.get('decision_maker_phone',{}).get('source_url'))=='nested.com' and bool(re.fullmatch(r'0[12]\d{9}',dm))
     if p.get('name')=='Real Estate' and not dm.startswith('07') and not nested_direct:reasons.append('No attributed mobile or verified approved-source direct dial')
@@ -352,7 +351,7 @@ async def refresh_contact_card(lead,prior,reader=None):
     A failed or ambiguous refresh returns no new values and leaves history intact.
     """
     kind=prior.get('source_adapter');src=prior.get('source_record',{})
-    if kind not in SOURCES or not valid_source(src.get('source')):return None
+    if kind not in sources_for(lead.category) or not permitted_url(src.get('source')):return None
     reader=reader or PublicReader()
     try:
         if kind=='exp':
@@ -385,8 +384,5 @@ async def refresh_contact_card(lead,prior,reader=None):
 
 def evidence_fresh(item,days=30):
     try:
-        checked=dt.datetime.fromisoformat(item.get('checked_at',''))
-        if checked.tzinfo is None:checked=checked.replace(tzinfo=dt.timezone.utc)
-        age=dt.datetime.now(dt.timezone.utc)-checked
-        return -60<=age.total_seconds()<=days*86400
+        return fresh(item.get('checked_at'),days)
     except (ValueError,TypeError):return False

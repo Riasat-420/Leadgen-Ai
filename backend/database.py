@@ -167,6 +167,15 @@ def create_tables():
     Base.metadata.create_all(bind=engine)
 
 
+class CallerDelivery(Base):
+    """Immutable, unique suppression keys survive job deletion."""
+    __tablename__ = 'caller_deliveries'
+    key = Column(String(64),primary_key=True)
+    job_id = Column(Integer,index=True,nullable=False)
+    reference = Column(String(24),nullable=False)
+    created_at = Column(DateTime,default=datetime.datetime.utcnow)
+
+
 class Setting(Base):
     __tablename__ = "settings"
 

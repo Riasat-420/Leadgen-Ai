@@ -61,12 +61,15 @@ def _job_to_dict(job: ScrapeJob) -> dict:
         "city": job.city,
         "category": job.category,
         "country": job.country,
+        "limit":payload.get("limit"),"provider":payload.get("provider"),"direct_phone_count":payload.get("direct_phone_count",0),
+        "stop_reason":payload.get("stop_reason"),"released":payload.get("delivery",{}).get("count",0),
         "mode": payload.get('mode', 'research'),
         "status": job.status,
         "leads_found": job.leads_found,
         "leads_scraped": job.leads_scraped,
         "qualified_count": payload.get('qualified_count'),
         "contact_qualified_count": payload.get("contact_qualified_count"),
+        "agency_qualified_count": payload.get("agency_qualified_count", (payload.get("manual_audit") or {}).get("agency_qualified_count", (payload.get("v73_registry_postcode_pilot") or {}).get("agency_qualified",0))),
         "actor_metrics":payload.get('actor_metrics'),"scout_suggestions":payload.get('scout_suggestions'),
         "coverage": payload.get("coverage"), "source_metrics":payload.get("source_metrics"), "elapsed_seconds":payload.get("elapsed_seconds"),
         "eligible_candidates": payload.get('eligible_candidates'),
@@ -82,7 +85,7 @@ def _job_to_dict(job: ScrapeJob) -> dict:
             "can_pause": job.status == "running" and not job.query.startswith("[Apify "),
             "can_resume": job.status == "paused",
             "can_cancel": job.status in {"pending", "running", "paused"},
-            "can_delete": job.status not in {"running", "paused", "pending"},
+            "can_delete": not payload.get("delivery") and job.status not in {"running", "paused", "pending"},
         },
     }
 
@@ -110,11 +113,17 @@ def start_scrape(req: ScrapeRequest, background_tasks: BackgroundTasks,
     query = f"{req.category} {req.keywords} in {req.city}" if req.keywords else f"{req.category} in {req.city}"
 
     limit = req.batch_size or req.max_results or DEFAULT_MAX_RESULTS
+    if any(json.loads(row.task_payload or '{}').get('provider')=='approved_websites'
+           for row in db.query(ScrapeJob.task_payload).filter(ScrapeJob.status.in_(['pending','running','paused']))):
+        raise HTTPException(409,'Finish the active website batch first')
     if req.provider=='hybrid':
         from research.hybrid_v72 import run as run_hybrid,supported
         country=req.country if req.country not in ('','Unknown') else 'UK'
         if not supported(req.category,req.city,country,query):
             raise HTTPException(400,'Hybrid pilot: nationwide UK Real Estate or Ecommerce fashion/clothing keywords only.')
+        from research.niche_profiles import get_profile
+        if get_profile(req.category)['name']=='Ecommerce':
+            raise HTTPException(400,'The former fashion index is restricted. Choose the approved website batch instead.')
         if limit>100:raise HTTPException(400,'Hybrid pilot is capped at 100 leads per run.')
         if req.mode=='research':raise HTTPException(400,'Hybrid pilot supports full or contact qualification, not research-only.')
         if db.query(ScrapeJob).filter(ScrapeJob.status.in_(['pending','running','paused'])).first():
@@ -219,7 +228,10 @@ def recover_jobs():
         for job in jobs:
             try:
                 payload=json.loads(job.task_payload or '{}')
-                if payload.get('provider')=='nhs_ods':
+                if payload.get('provider')=='approved_websites':
+                    from research.website_batch import run
+                    threading.Thread(target=run,args=(job.id,),daemon=True).start()
+                elif payload.get('provider')=='nhs_ods':
                     from scrapers.nhs_directory import run
                     threading.Thread(target=run,args=(job.id,),daemon=True).start()
                 elif payload.get('provider')=='hybrid':
@@ -393,6 +405,8 @@ def delete_job(job_id: int, db: Session = Depends(get_db)):
     job = _get_job_or_404(job_id, db)
     if job.status in {"running", "paused", "pending"}:
         raise HTTPException(status_code=409, detail="Cancel the job before deleting it")
+    if json.loads(job.task_payload or '{}').get('delivery'):
+        raise HTTPException(409,'Released batches retain their delivery manifest.')
     db.query(Lead).filter(Lead.scrape_job_id == job_id).delete(synchronize_session=False)
     db.delete(job)
     db.commit()
@@ -407,6 +421,8 @@ def export_job(job_id: int, db: Session = Depends(get_db), file_format: Literal[
     payload=json.loads(job.task_payload or '{}')
     strict=tier=='full' or (tier=='job' and payload.get('mode')=='qualified')
     contact_only=tier=='contact' or (tier=='job' and payload.get('mode')=='contact_qualified')
+    from research.caller_policy import held, decide, identity_keys
+    caller=tier=='job' and payload.get('mode')=='caller'
     v6=payload.get('provider')=='contact_first_v6'
     headers = [
         "Company Name", "Company Website", "Business Email", "Business Phone",
@@ -421,14 +437,24 @@ def export_job(job_id: int, db: Session = Depends(get_db), file_format: Literal[
     audit=[["Company Name","Field","Value","Public source"]]
     seen=set()
     from research.contact_v6_job import tracker
-    exclusion_index=tracker(db) if strict or contact_only else set()
+    exclusion_index=tracker(db) if strict or contact_only or caller else set()
     for lead in leads:
         existing_note = lead.notes
         try:
             checks = json.loads(lead.research_checks or '{}')
         except (TypeError, ValueError):
             checks = {}
-        if contact_only or (strict and v6):
+        if not isinstance(checks,dict):continue
+        if (caller or strict or contact_only) and held(lead,checks):continue
+        if caller:
+            decision=decide(lead,checks)
+            keys=identity_keys(lead)
+            if not decision.eligible or keys & (seen|exclusion_index):continue
+            seen.update(keys)
+            for field in decision.fields:
+                item=checks['contact_evidence'][field]
+                audit.append([lead.business_name,field,item.get('value'),item.get('source_url')])
+        elif contact_only or (strict and v6):
             from research.contact_v6 import contact_assess,person_keys
             if lead.research_status!='completed' or lead.qualification_status not in ('qualified','contact_qualified') or contact_assess(lead,checks)['status']!='contact_qualified':continue
             if strict and (lead.qualification_status!='qualified' or assess(lead,checks)['status']!='qualified'):continue
@@ -472,17 +498,26 @@ def export_job(job_id: int, db: Session = Depends(get_db), file_format: Literal[
             "Column 14": "",
             "Column 15": "",
         }
+        if caller:
+            for key,label in [('business_phone','Business Phone'),('business_email','Business Email'),
+                              ('decision_maker_phone','Decision-maker Phone'),('decision_maker_email','Decision-maker Email')]:
+                if key not in decision.fields:row[label]=''
+            row['Note']='Research only. Screening required. '+decision.tier
+        elif contact_only and not strict:
+            # The contact gate does not prove additional company fields.
+            if assess(lead,checks)['status']!='qualified':
+                row['Business Phone']=row['Business Email']=''
         row={h:row[h] for h in headers}
         rows.append([row[h] for h in headers])
         # CSV remains an optional compatibility export. Protect spreadsheet
         # clients from formula injection; XLSX cells are always literal text.
         writer.writerow({k:("'"+v if isinstance(v,str) and v[:1] in ('=','+','-','@','\t','\r') else v) for k,v in row.items()})
     if file_format=='xlsx':
-        sheets=[("Contact-qualified" if contact_only else "Qualified leads" if strict else "Research candidates",rows)]
-        if strict or contact_only: sheets.append(("Source evidence",audit))
+        sheets=[("Research only - do not call",rows)]
+        if strict or contact_only or caller: sheets.append(("Source evidence",audit))
         return StreamingResponse(iter([workbook(sheets)]),media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                 headers={"Content-Disposition":f"attachment; filename=leadgen_job_{job_id}.xlsx"})
-    filename = f"leadgen_job_{job_id}.csv"
+                                 headers={"Content-Disposition":f"attachment; filename=research_only_job_{job_id}.xlsx"})
+    filename = f"research_only_job_{job_id}.csv"
     return StreamingResponse(iter([stream.getvalue()]), media_type="text/csv",
                              headers={"Content-Disposition": f"attachment; filename={filename}"})
 

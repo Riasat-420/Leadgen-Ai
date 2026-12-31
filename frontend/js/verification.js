@@ -54,6 +54,6 @@ document.querySelectorAll('[data-action]').forEach(button=>button.onclick=async(
   catch(e){el('review-error').textContent=e.message;}finally{button.disabled=false;}
 });
 el('close').onclick=()=>el('review-dialog').close();el('refresh').onclick=()=>guarded(()=>batches());el('batches').onchange=()=>guarded(load);
-el('export').onclick=()=>guarded(async()=>{const d=await request(`/batches/${el('batches').value}/export`,{});const link=document.createElement('a');link.href=d.download_url;link.textContent='Download XLSX';el('export-result').replaceChildren(link,document.createElement('br'),document.createTextNode('Complete destination: '+d.full_path));message('Workbook created. Only supported or approved records are on the Leads sheet.');});
+el('export').onclick=()=>guarded(async()=>{const d=await request(`/batches/${el('batches').value}/export`,{});const link=document.createElement('a');link.href=d.download_url;link.textContent='Download XLSX';el('export-result').replaceChildren(link,document.createElement('br'),document.createTextNode('Complete destination: '+d.full_path));message('Workbook created. Research only. Records without verified phone evidence stay in review. Use Exports for screened caller lists.');});
 guarded(async()=>{await configuration();await batches();});
 setInterval(()=>{if(!document.hidden&&!el('review-dialog').open&&records.some(r=>['pending','running'].includes(r.state)))guarded(load);},4000);

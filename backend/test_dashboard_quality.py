@@ -1,4 +1,5 @@
 import unittest,json
+from datetime import datetime,timezone
 from types import SimpleNamespace
 from research.dashboard_quality import classify
 from database import Base,Lead,get_db
@@ -59,18 +60,24 @@ class DashboardQualityTests(unittest.TestCase):
 
 class AgencyQualityTests(unittest.TestCase):
  def setup_case(self):
-  d=sample(decision_maker_phone='',email='info@example.com',research_status='completed')
+  d=sample(decision_maker_phone='',phone='01904600123',email='info@example.com',research_status='completed')
   source='https://example.com/about'
-  keys={'decision_maker_name':'Jane Smith','decision_maker_title':'Director','business_email':'info@example.com'}
-  checks={'fit':{'identity':True,'niche':True,'geography':True},'contact_evidence':{k:{'value':v,'source_url':source} for k,v in keys.items()},'agency_quality':{'version':1,'status':'verified','subtype':'agency_qualified','direct_contact_status':'attempted_unavailable','audited_at':'2026-12-31T00:00:00Z','business_source':source,'identity_source':source,'route_source':source,'decision_maker_name':'Jane Smith','decision_maker_title':'Director','country':'UK','route_type':'business_email','route_value':'info@example.com'}}
+  keys={'decision_maker_name':'Jane Smith','decision_maker_title':'Director','business_phone':d['phone']}
+  checks={'fit':{'identity':True,'niche':True,'geography':True},'contact_evidence':{k:{'value':v,'source_url':source} for k,v in keys.items()},'agency_quality':{'version':1,'status':'verified','subtype':'agency_qualified','direct_contact_status':'attempted_unavailable','audited_at':datetime.now(timezone.utc).isoformat(),'business_source':source,'identity_source':source,'route_source':source,'decision_maker_name':'Jane Smith','decision_maker_title':'Director','country':'UK','route_type':'business_phone','route_value':d['phone']}}
   return d,checks
+ def test_email_only_agency_refused(self):
+  d,c=self.setup_case()
+  d['phone']=''
+  c['agency_quality'].update(route_type='business_email',route_value=d['email'])
+  c['contact_evidence']['business_email']=dict(value=d['email'],source_url=c['agency_quality']['route_source'])
+  self.assertEqual(classify(SimpleNamespace(**d),c)['tier'],'needs_review')
  def test_agency_only_and_no_false_promotions(self):
   d,c=self.setup_case()
   q=classify(SimpleNamespace(**d),c)
   self.assertEqual(q['subtype'],'agency_qualified')
   self.assertEqual(q['tier'],'qualified')
   self.assertFalse(q['evidence_verified'])
-  for k,v in [('decision_maker_name',''),('decision_maker_title',''),('country','Australia'),('email','')]:
+  for k,v in [('decision_maker_name',''),('decision_maker_title',''),('country','Australia'),('phone','')]:
    invalid=dict(d);invalid[k]=v
    self.assertEqual(classify(SimpleNamespace(**invalid),c)['tier'],'needs_review')
   for k,v in [('duplicate',True),('contact_evidence',{}),('fit',{}),('agency_quality',{})]:

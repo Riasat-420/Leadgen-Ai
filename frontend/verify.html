@@ -58,7 +58,7 @@
       </div>
       <div id="mapping" class="mapping"></div>
       <pre id="preview-result" class="verify-preview" hidden></pre>
-      <div class="verify-enrichment-note"><i data-lucide="scan-search"></i><span><strong>What enrichment checks</strong> Company website pages, published business contacts and structured people data. Current Companies House officers are included when a registry key is configured. A sourced decision-maker name and role are required before a record can enter the Leads sheet; uncertain people stay in review.</span></div>
+      <div class="verify-enrichment-note"><i data-lucide="scan-search"></i><span><strong>What enrichment checks</strong> Company website pages, published business contacts and structured people data. Current Companies House officers are included when a registry key is configured. A sourced decision-maker, role and suitable phone are required for the Research only sheet.</span></div>
     </section>
 
     <details class="verify-registry">
@@ -75,7 +75,7 @@
       <div class="batch-toolbar"><div><label for="batches">Imported batch</label><select id="batches"></select></div><button id="export" class="btn btn-primary"><i data-lucide="download"></i> Generate XLSX</button></div>
       <p id="counts" class="verify-counts"></p><p id="export-result" class="verify-export-result"></p>
       <div class="table-wrap verify-table-wrap"><table class="leads-table verify-table"><thead><tr><th>Record</th><th>Company / town</th><th>Status</th><th>Published contacts</th><th></th></tr></thead><tbody id="records"><tr><td colspan="5" class="empty-state">Import a batch to see enrichment results.</td></tr></tbody></table></div>
-      <div class="verify-footnote"><i data-lucide="shield-check"></i> Only records with sourced company identity and a decision-maker name and role can enter the Leads sheet. Review, duplicates and raw rows are separate workbook tabs.</div>
+      <div class="verify-footnote"><i data-lucide="shield-check"></i> These downloads are unscreened. Use Exports for caller lists. Review, duplicates and raw rows are separate workbook tabs.</div>
     </section>
 
     <dialog id="review-dialog" class="verify-dialog">
@@ -91,7 +91,7 @@
       <p id="review-error" role="alert"></p>
     </dialog>
   </main>
-  <script src="/js/verification.js"></script>
+  <script src="/js/verification.js?v=20261231-v80"></script>
   <script>if(window.lucide)lucide.createIcons();</script>
 <script>fetch('/api/research/v6/branding').then(r=>r.ok?r.json():null).then(x=>{if(!x?.branding)return;const b=x.branding;document.getElementById('verify-brand-name').textContent=b.app_name;document.getElementById('verify-brand-byline').textContent=b.attribution;document.getElementById('verify-brand-logo').src=b.logo_data||'/sidebar-mark.svg?v=1';document.title='Import & Verify | '+b.app_name;}).catch(()=>{});</script></body>
 </html>

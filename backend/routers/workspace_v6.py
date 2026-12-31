@@ -34,7 +34,7 @@ def counts(db,days):
     today=dt.datetime.now(PKT).date()
     daily={(today-dt.timedelta(days=i)).isoformat():Counter({'discovered':0,'qualified':0,'contact_qualified':0,'agency_qualified':0,'fully_enriched':0,'contact_ready':0}) for i in range(days)}
     by_source=defaultdict(Counter)
-    cols=(Lead.id,Lead.created_at,Lead.category,Lead.country,Lead.city,Lead.address,Lead.source,Lead.research_status,Lead.qualification_status,Lead.research_checks,Lead.decision_maker_name,Lead.decision_maker_title,Lead.decision_maker_email,Lead.decision_maker_phone,Lead.email,Lead.phone,Lead.website,Lead.business_name)
+    cols=(Lead.id,Lead.created_at,Lead.category,Lead.country,Lead.city,Lead.address,Lead.source,Lead.status,Lead.research_status,Lead.qualification_status,Lead.research_checks,Lead.decision_maker_name,Lead.decision_maker_title,Lead.decision_maker_email,Lead.decision_maker_phone,Lead.email,Lead.phone,Lead.website,Lead.business_name)
     for row in db.query(*cols).yield_per(500):
         checks=parse(row.research_checks);view=classify(row,checks)
         tier=view['tier'];full=tier=='fully_enriched';qualified=tier=='qualified'
@@ -66,8 +66,8 @@ def job_rows(db):
     rows=[]
     for j in db.query(ScrapeJob).order_by(ScrapeJob.id.desc()).limit(200).all():
         p=parse(j.task_payload)
-        rows.append({'id':j.id,'query':j.query,'category':j.category,'status':j.status,'mode':p.get('mode'),'provider':p.get('provider'),
-            'leads_found':j.leads_found,'leads_scraped':j.leads_scraped,'contact_qualified_count':p.get('contact_qualified_count'),'qualified_count':p.get('qualified_count'),
+        rows.append({'id':j.id,'query':j.query,'category':j.category,'status':j.status,'mode':p.get('mode'),'provider':p.get('provider'),'released':p.get('delivery',{}).get('count',0),'direct_phone_count':p.get('direct_phone_count',0),'stop_reason':p.get('stop_reason'),
+            'leads_found':j.leads_found,'leads_scraped':j.leads_scraped,'contact_qualified_count':p.get('contact_qualified_count'),'qualified_count':p.get('qualified_count'),'agency_qualified_count':p.get('agency_qualified_count',(p.get('manual_audit') or {}).get('agency_qualified_count',(p.get('v73_registry_postcode_pilot') or {}).get('agency_qualified',0))),
             'progress':j.progress,'created_at':iso(j.created_at),'completed_at':iso(j.completed_at),'started_at':iso(j.started_at),
             'error_message':j.error_message,'source_metrics':p.get('source_metrics',{}),'elapsed_seconds':p.get('elapsed_seconds'),'eligible_candidates':p.get('eligible_candidates'),'duplicate_skipped':p.get('duplicate_skipped'),'budget_usd':p.get('budget_usd',0)})
     return rows
@@ -89,11 +89,11 @@ def source_rows(jobs,by_source):
         q=int(c.get('contact_qualified',0));full=int(c.get('fully_enriched',0))
         if checked and not eligible_known and all(j.get('eligible_candidates')==j.get('contact_qualified_count') and j.get('status')=='completed' for j in jobs if adapter in (j.get('source_metrics') or {}).get('source_counts',{})):
             eligible=int(c.get('saved',0));eligible_known=True
-        rows.append({'adapter':adapter,'label':NETWORKS[adapter],'url':urls[0],'niche':'Real Estate','enabled':adapter in enabled,'approved':True,'saved':int(c.get('saved',0)),
+        rows.append({'adapter':adapter,'label':NETWORKS[adapter],'url':urls[0],'niche':'Real Estate','enabled':adapter in enabled,'approved':adapter!='exp','saved':int(c.get('saved',0)),
             'discovered':discovered if checked else None,'eligible':eligible if eligible_known else None,'contact_qualified':q,'fully_enriched':full,
             'yield_pct':round(q/discovered*100,1) if discovered else None,'yield_basis':'stored eligible contacts / recorded raw cards',
             'last_job_id':last['id'] if last else None,'last_checked':(last['completed_at'] or last['started_at']) if last else None,'errors':errors,
-            'status':'disabled' if adapter not in enabled else 'not tested' if not checked else 'partial' if errors else 'active'})
+            'status':'terms_hold' if adapter=='exp' else 'disabled' if adapter not in enabled else 'not tested' if not checked else 'partial' if errors else 'active'})
     return sorted(rows,key=lambda r:(r['yield_pct'] is None,-float(r['yield_pct'] or 0),r['label']))
 def health():
     try:
@@ -132,6 +132,7 @@ class SourceToggle(BaseModel):
     enabled:bool
 @router.post('/source-toggle')
 def source_toggle(req:SourceToggle):
+    if req.enabled and req.adapter=='exp':raise HTTPException(400,'eXp automation is on hold under its source terms')
     if req.adapter not in SOURCES:raise HTTPException(400,'Only tested adapters may be enabled')
     with lock:
         data=json.loads(CONFIG_PATH.read_text(encoding='utf8'))
@@ -154,7 +155,7 @@ def niche_update(req:NicheUpdate):
     if not key(n):raise HTTPException(400,'Niche name required')
     aliases=[' '.join(a.split()) for a in req.aliases if a.strip()]
     if any(len(a)>100 for a in aliases):raise HTTPException(400,'Alias too long')
-    if req.contact_adapters and (key(n)!=key('Real Estate') or any(a not in SOURCES for a in req.contact_adapters)):
+    if req.contact_adapters and (key(n)!=key('Real Estate') or any(a not in SOURCES or a=='exp' for a in req.contact_adapters)):
         raise HTTPException(400,'Only verified real-estate adapters are currently enabled')
     with lock:
         data=json.loads(CONFIG_PATH.read_text(encoding='utf8'))

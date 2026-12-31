@@ -62,7 +62,7 @@ class V6Tests(unittest.TestCase):
         keys,count=tracker_exclusions([['Company Name','Company Website','Decision-maker Name','Decision-maker Email','Decision-maker Phone'],['Jane Estate','https://exp.uk.com','Jane Sample','jane.sample@expuk.com','07700900123']])
         self.assertTrue(keys&a);self.assertFalse(keys&c)
     def test_profile_registry(self):
-        self.assertEqual(set(sources_for('Real Estate')),{'exp','kw','hortons','tle','avenue','nested'})
+        self.assertEqual(set(sources_for('Real Estate')),{'kw','hortons','tle','avenue','nested'})
         self.assertEqual(sources_for('Roofing'),[])
     def test_fail_on_ambiguous_or_non_uk(self):
         self.assertIsNone(record('exp','Jane & John','York','jane@expuk.com','07700900123','https://exp.uk.com/agents/results/','test',role='Independent owner'))

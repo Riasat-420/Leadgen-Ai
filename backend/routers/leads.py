@@ -107,6 +107,10 @@ def update_qualification(lead_id: int, update: QualificationUpdate, db: Session 
         from research.contact_v6 import contact_assess
         result=contact_assess(lead,json.loads(lead.research_checks or "{}"))
         if lead.research_status!="completed" or result["status"]!="contact_qualified":raise HTTPException(400,"Verified decision-maker contact required: "+"; ".join(result["reasons"]))
+    if update.status in ('needs_review','rejected'):
+        checks=json.loads(lead.research_checks or '{}')
+        checks['new_export_eligible']=False
+        lead.research_checks=json.dumps(checks)
     lead.qualification_status = update.status
     lead.qualification_reason = (update.reason or "").strip() or None
     db.commit()
@@ -131,8 +135,10 @@ def update_lead_sheet_row(lead_id: int, update: LeadSheetUpdate, db: Session = D
     if set(changes)&{'business_name','website','email','phone','decision_maker_name','decision_maker_title','decision_maker_email','decision_maker_phone'}:
         lead.qualification_status='needs_review'
         lead.qualification_reason='Contact edited; repeat evidence verification before qualifying.'
-        if set(changes)&{'business_name','website'}:
-            checks=json.loads(lead.research_checks or '{}');checks.setdefault('fit',{})['identity']=False;lead.research_checks=json.dumps(checks)
+        checks=json.loads(lead.research_checks or '{}')
+        checks['new_export_eligible']=False
+        if set(changes)&{'business_name','website'}:checks.setdefault('fit',{})['identity']=False
+        lead.research_checks=json.dumps(checks)
     db.commit()
     db.refresh(lead)
     return _lead_to_dict(lead)
@@ -391,7 +397,7 @@ def list_leads(
     if dashboard_tier:
         if dashboard_tier not in ('qualified','agency_qualified','fully_enriched','needs_review','rejected'):
             raise HTTPException(400,'Invalid dashboard tier')
-        cols=(Lead.id,Lead.category,Lead.country,Lead.city,Lead.address,Lead.source,Lead.research_status,Lead.qualification_status,Lead.research_checks,Lead.decision_maker_name,Lead.decision_maker_title,Lead.decision_maker_email,Lead.decision_maker_phone,Lead.email,Lead.phone,Lead.website,Lead.business_name)
+        cols=(Lead.id,Lead.category,Lead.country,Lead.city,Lead.address,Lead.source,Lead.status,Lead.research_status,Lead.qualification_status,Lead.research_checks,Lead.decision_maker_name,Lead.decision_maker_title,Lead.decision_maker_email,Lead.decision_maker_phone,Lead.email,Lead.phone,Lead.website,Lead.business_name)
         def matches(r):
             view=dashboard_classify(r)
             return bool(view.get('agency_qualified')) if dashboard_tier=='agency_qualified' else view['tier']==dashboard_tier

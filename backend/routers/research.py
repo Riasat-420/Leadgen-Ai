@@ -36,7 +36,7 @@ def niche_metrics(db: Session=Depends(get_db)):
     from research.tracker_master import enabled as master_enabled, MASTER_SOURCE
     master_mode=master_enabled(db)
     groups={}
-    cols=(Lead.category,Lead.country,Lead.city,Lead.address,Lead.source,Lead.research_status,Lead.qualification_status,Lead.research_checks,Lead.decision_maker_name,Lead.decision_maker_title,Lead.decision_maker_email,Lead.decision_maker_phone,Lead.email,Lead.phone,Lead.website,Lead.business_name)
+    cols=(Lead.category,Lead.country,Lead.city,Lead.address,Lead.source,Lead.status,Lead.research_status,Lead.qualification_status,Lead.research_checks,Lead.decision_maker_name,Lead.decision_maker_title,Lead.decision_maker_email,Lead.decision_maker_phone,Lead.email,Lead.phone,Lead.website,Lead.business_name)
     for row in db.query(*cols).yield_per(500):
         profile=get_profile(row.category)['name']
         counts=groups.setdefault(profile,Counter())
@@ -46,13 +46,13 @@ def niche_metrics(db: Session=Depends(get_db)):
         counts['saved']+=1
         view=classify(row);tier=view['tier'];counts['dashboard_'+tier]+=1;counts['dashboard_agency_qualified']+=int(view.get('agency_qualified',False))
         counts['completed']+=int(row.research_status=='completed')
-        counts['qualified_v5']+=int(row.qualification_status=='qualified' and row.research_status=='completed' and '"version": 5' in (row.research_checks or ''))
+        counts['qualified_v5']+=int(view['full_evidence_verified'])
         try:checks=json.loads(row.research_checks or '{}')
         except ValueError:checks={}
         run=checks.get('run_metrics',{})
-        counts['contact_qualified_v6']+=int(row.qualification_status in ('qualified','contact_qualified') and checks.get('contact_quality_v6',{}).get('status')=='contact_qualified')
-        counts['full_contact_quality']+=int(checks.get('contact_quality',{}).get('status')=='qualified')
-        counts['new_contact_eligible']+=int(bool(checks.get('new_export_eligible')))
+        counts['contact_qualified_v6']+=int(view['evidence_verified'])
+        counts['full_contact_quality']+=int(view['full_evidence_verified'])
+        counts['new_contact_eligible']+=int(row.source!='google_sheet_import' and view['evidence_verified'] and checks.get('new_export_eligible') is True)
         if run.get('revision') in (5,6):
             counts['checked_v5']+=1
             counts['checked_v6']+=int(run.get('revision')==6)
@@ -169,7 +169,10 @@ async def import_tracker_exclusions(file: UploadFile=File(...), db: Session=Depe
     except Exception as exc:
         raise HTTPException(400,"Could not read the tracker: "+str(exc)[:200])
     if not keys: raise HTTPException(400,"No matching Company Name and Business Phone/Website columns found")
-    # Keep historical hashes, so newly exported tracker snapshots are additive.
+    # Separate current membership from the legacy additive safety index.
+    from routers.callers import digest
+    current=sorted(keys)
+    db.merge(Setting(key='tracker_current_keys',value=json.dumps(current)))
     item=db.query(Setting).filter_by(key="tracker_exclusion_keys_v2").first()
     if item:
         previous=set(json.loads(item.value or "[]"))
@@ -177,7 +180,7 @@ async def import_tracker_exclusions(file: UploadFile=File(...), db: Session=Depe
         item.value=json.dumps(sorted(keys))
     else: db.add(Setting(key="tracker_exclusion_keys_v2",value=json.dumps(sorted(keys))))
     from datetime import datetime,timezone
-    metadata={'imported_at':datetime.now(timezone.utc).isoformat(),'records_read':total,'exclusion_keys':len(keys),'tabs':tabs,'mode':'local_hashed_snapshot'}
+    metadata={'snapshot_id':digest(current),'current_keys':len(current),'imported_at':datetime.now(timezone.utc).isoformat(),'records_read':total,'exclusion_keys':len(keys),'tabs':tabs,'mode':'local_hashed_snapshot'}
     meta=db.query(Setting).filter_by(key='tracker_exclusion_metadata_v5').first()
     if meta:meta.value=json.dumps(metadata)
     else:db.add(Setting(key='tracker_exclusion_metadata_v5',value=json.dumps(metadata)))

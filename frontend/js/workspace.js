@@ -10,14 +10,21 @@ const wsId = x => Number.isInteger(Number(x)) ? Number(x) : 0;
 const wsAdapterLabels = {exp:'eXp UK',kw:'Keller Williams UK',hortons:'Hortons',avenue:'The Avenue',tle:'The Letting Experts'};
 const wsExportUrl=id=>API.jobExportUrl(id)+'&tier='+encodeURIComponent(document.getElementById('ws-export-tier')?.value||'job');
 function updateExportTierLinks(){document.querySelectorAll('#ws-export-jobs a[data-job-id]').forEach(a=>a.href=wsExportUrl(wsId(a.dataset.jobId)));}
-const wsMode = j => j.mode==='qualified'?'Fully enriched':j.mode==='contact_qualified'?'Contact-qualified':j.mode==='research'?'Research only':'Not recorded';
+const wsMode = j => j.mode==='caller'?'Phone-backed research':j.mode==='qualified'?'Fully enriched':j.mode==='contact_qualified'?'Contact-qualified':j.mode==='research'?'Research only':'Not recorded';
 let wsNiches=[], wsSourceRecords=[], wsEditingName=null, wsCanManage=false, wsDashboardBusy=false;
+let wsHealthGeneration=0;
 function wsProviderHealth(health){
+ const generation=++wsHealthGeneration;
  const lead=health?.leadgen, fire=health?.firecrawl;
  const online = x=>x===true||x==='ok'||x==='online'||x==='healthy'||x?.status==='ok'||x?.status==='online'||x?.status==='healthy';
  const lOk=online(lead), fOk=online(fire);
  wsHtml('connection-status','<span class="status-dot '+(lOk?'online':'offline')+'"></span><span>'+esc(lOk?(fOk?'Local services online':fire?'LeadGen online · crawler check needed':'LeadGen online'):'LeadGen unavailable')+'</span>');
- wsText('ws-version',lOk?'LeadGen v6'+(fOk?' · Firecrawl online':' · '+(fire?'Firecrawl unavailable':'Firecrawl status not verified')):'Check local services');
+ const suffix=fOk?' \u00b7 Firecrawl online':' \u00b7 '+(fire?'Firecrawl unavailable':'Firecrawl status not verified');
+ const display=runtime=>{const exact=String(runtime||'').match(/\bv\d+(?:\.\d+)?(?:\.\d+)?\b/i);if(generation===wsHealthGeneration)wsText('ws-version',(exact?'LeadGen '+exact[0]:'LeadGen (version not verified)')+suffix);};
+ if(!lOk){wsText('ws-version','Check local services');return;}
+ const recorded=health?.runtime_version||lead?.runtime_version;
+ if(recorded)display(recorded);else{display('');API.get('/api/health').then(value=>display(value?.runtime_version)).catch(()=>{});}
+
 }
 async function wsFallbackOverview(days){
  const results=await Promise.allSettled([API.get('/api/research/niches/metrics'),API.getLeads({page:1,page_size:1,dashboard_tier:'needs_review',research_status:'any'}),API.getJobs(),API.get('/api/research/niches'),API.get('/api/health')]);
@@ -61,14 +68,96 @@ async function loadDashboard(){
  let data;try{data=await API.get('/api/research/v6/overview?days='+days);}catch{data=await wsFallbackOverview(days);}
  const t=data.totals;
  wsText('ws-discovered',wsNum(t?.discovered));wsText('ws-contact',wsNum(t?.qualified));wsText('ws-agency',wsNum(t?.agency_qualified));wsText('ws-full',wsNum(t?.fully_enriched));wsText('ws-review',wsNum(t?.needs_review));wsText('badge-leads',wsNum(t?.discovered));
- const rec=data.tracker_reconciliation||{};wsHtml('ws-tracker-reconciliation','<i data-lucide="database"></i><div><strong>Master tracker sync</strong><p>Synced UK lead rows: '+wsNum(t?.discovered)+'.'+(rec.tracker_rows?' Tracker at last reconciliation: '+wsNum(rec.tracker_rows)+' (checked '+esc(wsDate(rec.checked_at))+').':' No recent tracker reconciliation.')+' New research staging: '+wsNum(t?.staging)+' ('+wsNum(t?.staging_evidence_verified)+' evidence-qualified, awaiting tracker acceptance). Old and test rows are archived outside the active list. New candidates enter the master only after tracker reconciliation. Independently evidence-verified master contacts: '+wsNum(t?.verified_contact)+'; '+wsNum(t?.verified_full)+' fully verified.</p></div>');
+ const rec=data.tracker_reconciliation||{};wsHtml('ws-tracker-reconciliation','<i data-lucide="database"></i><div><strong>Master tracker sync</strong><p>Synced UK lead rows: '+wsNum(t?.discovered)+'.'+(rec.tracker_rows?' Tracker at last reconciliation: '+wsNum(rec.tracker_rows)+' (checked '+esc(wsDate(rec.checked_at))+').':' No recent tracker reconciliation.')+' New research staging: '+wsNum(t?.staging)+' ('+wsNum(t?.staging_evidence_verified)+' with contact evidence, awaiting tracker acceptance). Old and test rows are archived outside the active list. New candidates enter the master only after tracker reconciliation. Master records with contact evidence: '+wsNum(t?.verified_contact)+'; '+wsNum(t?.verified_full)+' fully verified.</p></div>');
  wsDrawChart(data.daily,days);wsDrawFunnel(t);wsTopSources(data.sources);wsRecentJobs(data.jobs);wsProviderHealth(data.health);
  wsText('ws-data-status',(data.fallback?'Live fallback totals · ':'Live data · ')+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}));
  }catch(e){wsText('ws-data-status','Unable to read local service');wsText('ws-discovered','—');wsText('ws-contact','—');wsText('ws-full','—');wsText('ws-review','—');wsDrawChart(null,days);wsDrawFunnel(null);wsTopSources([]);wsRecentJobs([]);wsProviderHealth({});console.warn(e);}
  finally{wsDashboardBusy=false;if(window.lucide)lucide.createIcons();}
 }
+function populateCallerJobs(jobs){
+ const select=document.getElementById('caller-job'),old=select.value;
+ select.replaceChildren(new Option('Choose a completed website batch',''));
+ for(const job of jobs.filter(j=>j.mode==='caller'&&j.status==='completed')){
+   const option=new Option('#'+job.id+' · '+job.category+' · '+job.leads_found+' at completion · '+job.released+' released',job.id);
+   const metrics=job.actor_metrics||{};
+   option.dataset.summary=[job.leads_scraped||0,'checked ·',metrics.fetch_failures||0,'retrieval failures ·',job.duplicate_skipped||0,'duplicates skipped ·',String(job.stop_reason||'completed').replaceAll('_',' ')].join(' ');
+   select.add(option);
+ }
+ select.value=old;
+ previewCallers();
+}
+async function previewCallers(){
+ const id=document.getElementById('caller-job').value;
+ document.getElementById('caller-release').hidden=true;
+ document.getElementById('caller-results').value='';
+ document.getElementById('caller-confirm').checked=false;
+ wsText('caller-diagnostics','');
+ if(!id){wsText('caller-preview',document.getElementById('caller-job').options.length>1?'Choose a completed batch to review its results.':'Start an Approved websites batch in Discover Leads to prepare a caller list.');return;}
+ wsText('caller-preview','Rechecking evidence and duplicate keys…');
+ try{
+   const p=await API.get('/api/callers/'+id+'/preview');
+   if(id!==document.getElementById('caller-job').value)return;
+   const tiers=Object.entries(p.tiers).map(([k,v])=>k.replaceAll('_',' ')+' '+v).join(' · ');
+   wsText('caller-preview',p.ready_for_screening+' of '+p.target+' pass research checks · '+p.delivered+' released. '+tiers+(p.tracker_current?' · Tracker snapshot current.':' · Refresh the tracker before release.'));
+   const excluded=Object.entries(p.excluded||{}).map(([k,v])=>v+' '+k.replaceAll('_',' ')).join(' · ');
+   const summary=document.getElementById('caller-job').selectedOptions[0].dataset.summary;
+   wsText('caller-diagnostics',summary+'.'+(excluded?' Reasons for holding saved records include '+excluded+'.':''));
+   document.getElementById('caller-release').hidden=!p.ready_for_screening;
+   document.getElementById('caller-review').href='/api/callers/'+id+'/review.xlsx';
+   document.getElementById('caller-screening').href='/api/callers/'+id+'/screening.csv';
+ }catch(e){if(id===document.getElementById('caller-job').value)wsText('caller-preview',e.message);}
+}
+async function releaseCallers(){
+ const id=document.getElementById('caller-job').value,file=document.getElementById('caller-results').files[0];
+ if(!id||!file||!document.getElementById('caller-confirm').checked){toast('Select completed screening results and confirm the checks.','warning');return;}
+ const form=new FormData();form.append('file',file);form.append('confirmed','true');
+ const button=document.getElementById('caller-download');button.disabled=true;
+ try{
+   const response=await fetch('/api/callers/'+id+'/release',{method:'POST',body:form});
+   if(!response.ok){const e=await response.json();throw new Error(e.detail||'Release blocked');}
+   const link=document.createElement('a');
+   link.href=URL.createObjectURL(await response.blob());link.download='caller_batch_'+id+'.xlsx';link.click();
+   setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+   toast(response.headers.get('X-Released')+' screened records in this workbook.','success');
+   await loadWorkspaceExports();
+ }catch(e){toast(e.message,'error');}finally{button.disabled=false;}
+}
+let ukReport=null,ukPoll=null;
+function showUKCoverage(){
+ const key=document.getElementById('uk-niche').value;
+ const n=key?ukReport.groups[key]:ukReport.total;
+ wsText('uk-coverage',n.companies+' companies · '+n.sites+' matched websites · '+n.named+' with named candidates · '+n.both+' with both. '+n.name_only+' have name-only website evidence.');
+}
+async function loadUKResearch(){
+ clearTimeout(ukPoll);
+ const button=document.getElementById('uk-refresh'),panel=document.getElementById('uk-results');
+ button.disabled=true;
+ try{
+   const state=await API.get('/api/uk-research/status');
+   button.disabled=state.running||!state.available;
+   ukReport=state.report;
+   panel.hidden=!ukReport.total;
+   if(state.running){wsText('uk-summary','Checking Companies House and public website identities. You may leave this page.');ukPoll=setTimeout(loadUKResearch,15000);return;}
+   if(panel.hidden){wsText('uk-summary',state.error||'No completed UK matches yet.');return;}
+   wsText('uk-summary',(state.error?state.error+' ':'')+'Control snapshot '+ukReport.snapshot+' · Report generated '+new Date(ukReport.at).toLocaleString());
+   const select=document.getElementById('uk-niche'),previous=select.value;
+   select.replaceChildren(new Option('All UK niches',''),...Object.keys(ukReport.groups).map(k=>new Option(k,k)));
+   if(ukReport.groups[previous])select.value=previous;
+   showUKCoverage();
+ }catch(e){panel.hidden=true;wsText('uk-summary','Open the local workspace on localhost to see UK shortlist results.');}
+}
+async function refreshUKShortlist(){
+ if(!confirm('Refresh the existing local UK shortlist using public website identity checks and the Companies House control snapshot? A new snapshot can require about 3 GB of downloads. No outreach or paid providers.'))return;
+ document.getElementById('uk-refresh').disabled=true;
+ try{
+  const response=await fetch('/api/uk-research/refresh',{method:'POST',headers:{'X-LeadGen':'shortlist'}});
+  if(!response.ok)throw new Error('Could not start UK research.');
+ }catch(e){toast(e.message,'error');}
+ await loadUKResearch();
+}
 async function loadWorkspaceExports(){
- try{const jobs=await API.getJobs();wsHtml('ws-export-jobs',jobs.length?jobs.map(j=>'<tr><td class="ws-primary-cell">#'+wsId(j.id)+' '+esc(j.query||j.category)+'<small>'+esc(j.city||'')+'</small></td><td>'+esc(wsMode(j))+'</td><td>'+wsNum(j.leads_found)+'</td><td>'+wsStatus(j.status,wsLabel(j.status))+'</td><td><div class="ws-actions"><a class="btn btn-sm" download data-job-id="'+wsId(j.id)+'" href="'+wsExportUrl(wsId(j.id))+'">XLSX</a><button class="btn btn-sm" onclick="openJobSpreadsheet('+wsId(j.id)+')">Spreadsheet</button></div></td></tr>').join(''):'<tr><td colspan="5" class="ws-empty">No exportable research batches.</td></tr>');}
+ loadUKResearch();
+ try{const jobs=await API.getJobs();populateCallerJobs(jobs);wsHtml('ws-export-jobs',jobs.length?jobs.map(j=>'<tr><td class="ws-primary-cell">#'+wsId(j.id)+' '+esc(j.query||j.category)+'<small>'+esc(j.city||'')+'</small></td><td>'+esc(wsMode(j))+'</td><td>'+wsNum(j.leads_found)+'</td><td>'+wsStatus(j.status,wsLabel(j.status))+'</td><td><div class="ws-actions"><a class="btn btn-sm" download data-job-id="'+wsId(j.id)+'" href="'+wsExportUrl(wsId(j.id))+'">XLSX</a><button class="btn btn-sm" onclick="openJobSpreadsheet('+wsId(j.id)+')">Spreadsheet</button></div></td></tr>').join(''):'<tr><td colspan="5" class="ws-empty">No exportable research batches.</td></tr>');}
  catch(e){wsHtml('ws-export-jobs','<tr><td colspan="5" class="ws-empty">'+esc(e.message)+'</td></tr>');}
 }
 function renderWorkspaceJobsSummary(jobs){
@@ -81,7 +170,7 @@ async function loadSourceLibrary(){
  canManage=false;try{const cfg=await API.get('/api/research/niches');data={sources:[...new Set(cfg.profiles.flatMap(p=>p.contact_adapters||[]))].map(id=>({adapter:id,label:wsAdapterLabels[id]||id,enabled:true,status:'not_measured'})),directory_sources:cfg.profiles.flatMap(p=>(p.sources||[]).map(x=>({...x,niche:p.name})))};}catch(e){wsHtml('ws-library-sources','<tr><td colspan="7" class="ws-empty">'+esc(e.message)+'</td></tr>');data={sources:[],directory_sources:[]};}
  }
  wsSourceRecords=data.sources||[];
- const all=[...wsSourceRecords.map((r,i)=>({...r,_index:i,_manageable:canManage&&!!r.adapter})),...(data.directory_sources||[]).map(r=>({...r,label:r.label||r.name||r.domain||r.url||r.adapter, status:r.status||(r.enabled?'enabled':'disabled')}))];
+ const all=[...wsSourceRecords.map((r,i)=>({...r,_index:i,_manageable:canManage&&!!r.adapter&&r.approved!==false})),...(data.directory_sources||[]).map(r=>({...r,label:r.label||r.name||r.domain||r.url||r.adapter, status:r.status||(r.enabled?'enabled':'disabled')}))];
  wsHtml('ws-library-sources',all.length?all.map(r=>'<tr><td class="ws-primary-cell">'+esc(r.label||wsLabel(r.adapter))+'<small>'+esc(r.niche||r.scope||r.domain||r.url||'Approved public contact adapter')+'</small></td><td>'+wsNum(r.discovered)+'</td><td>'+wsNum(r.eligible)+'</td><td>'+wsNum(r.contact_qualified)+'</td><td>'+(r.yield_pct==null?'—':wsNum(r.yield_pct)+'%')+'</td><td>'+esc(wsDate(r.last_checked))+'</td><td>'+wsStatus(wsSourceStatus(r),wsLabel(wsSourceStatus(r)))+(r._manageable?'<button class="btn btn-sm" style="margin-left:5px" onclick="toggleWorkspaceSource('+r._index+')">'+(r.enabled===false?'Enable':'Disable')+'</button>':'')+'</td></tr>').join(''):'<tr><td colspan="7" class="ws-empty">No source adapters are configured.</td></tr>');
  if(!canManage)wsHtml('ws-source-management-note','Source management is waiting for the updated local management service. The displayed configuration is read-only.');
  else wsHtml('ws-source-management-note',retained?('<strong>'+wsNum(retained.unique_lead_identities)+' leads with retained proof</strong> &middot; '+wsNum(retained.unique_fields)+' source-backed fields &middot; '+wsNum(retained.sources.length)+' source domains. Top retained sources: '+esc(retained.sources.filter(x=>!['linkedin.com','uk.linkedin.com','facebook.com','instagram.com'].includes(x.host)).slice(0,5).map(x=>x.host+' ('+x.records+')').join(', '))+'. Previously researched evidence is separate from live discovery. Only approved adapters can be toggled.'):'Only approved adapters can be toggled. Suggested URLs are disabled until reviewed.');
@@ -146,5 +235,5 @@ function renderWorkspaceJobMetrics(job){
  const metric=job.source_metrics||{},sources=metric.source_counts||{},errors=metric.errors||{};
  const actor=job.actor_metrics||{};const actorItems=Object.entries(actor).filter(([k,v])=>k.startsWith('checked:')||k.startsWith('outcome:')||k==='duplicate_queue'||k==='scout_suggestions').map(([k,v])=>'<span class="ws-pill">'+esc(k.replace(':',' / ').replaceAll('_',' '))+': '+wsNum(v)+'</span>').join('');
  const items=Object.keys(sources).length?Object.entries(sources).map(([id,n])=>'<span class="ws-pill">'+esc(wsAdapterLabels[id]||wsLabel(id))+': '+wsNum(n)+' discovered'+(errors[id]?' · '+wsNum(errors[id])+' errors':'')+'</span>').join(''):'<span class="ws-small">No per-source metrics reported yet.</span>';
- wsHtml('ws-job-evidence','<div class="ws-job-evidence-title">Batch evidence and outcomes</div><div class="ws-job-metric-grid"><div>Eligible candidates <strong>'+wsNum(job.eligible_candidates)+'</strong></div><div>Duplicates excluded <strong>'+wsNum(job.duplicate_skipped)+'</strong></div><div>Contact-qualified <strong>'+wsNum(job.contact_qualified_count)+'</strong></div><div>Fully enriched <strong>'+wsNum(job.qualified_count)+'</strong></div></div><div class="ws-actions">'+items+'</div>'+(actorItems?'<div class="ws-job-evidence-title">Microbatch actor outcomes</div><div class="ws-actions">'+actorItems+'</div>':'')+(job.error_message?'<p class="ws-small">'+esc(job.error_message)+'</p>':''));
+ wsHtml('ws-job-evidence','<div class="ws-job-evidence-title">Batch evidence and outcomes</div><div class="ws-job-metric-grid"><div>Eligible candidates <strong>'+wsNum(job.eligible_candidates)+'</strong></div><div>Duplicates excluded <strong>'+wsNum(job.duplicate_skipped)+'</strong></div><div>Contact-qualified <strong>'+wsNum(job.contact_qualified_count)+'</strong></div><div>Direct phone only <strong>'+wsNum(job.direct_phone_count||0)+'</strong></div><div>Released <strong>'+wsNum(job.released||0)+'</strong></div><div>Agency-qualified <strong>'+wsNum(job.agency_qualified_count)+'</strong></div><div>Fully enriched <strong>'+wsNum(job.qualified_count)+'</strong></div></div><div class="ws-actions">'+items+'</div>'+(actorItems?'<div class="ws-job-evidence-title">Microbatch actor outcomes</div><div class="ws-actions">'+actorItems+'</div>':'')+(job.error_message?'<p class="ws-small">'+esc(job.error_message)+'</p>':''));
 }

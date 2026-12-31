@@ -189,6 +189,17 @@ HEADERS=['Company Name','Company Website','Business Email','Business Phone','Dec
 ORDER=['company_name','website','general_email','company_phone','person_name','person_role','named_work_email','direct_work_phone','linkedin_profile']
 
 
+def verified_phone_fields(fields):
+    from research.qualification import phone, valid_source
+    from research.safeguards import fresh, suitable
+    for key in ('company_phone','direct_work_phone'):
+        item=fields.get(key) or {}
+        number=phone(item.get('value'),'UK')
+        if (suitable(number,item.get('evidence_snippet'),key=='direct_work_phone')
+                and valid_source(item.get('source_url')) and item.get('evidence_snippet') and fresh(item.get('checked_at'))):
+            yield key
+
+
 def export_sheets(rows):
     leads=[HEADERS]; evidence_rows=[['Record ID','Company','Field','Value','Source URL','Evidence snippet','Checked at','Basis']]
     review_rows=[['Record ID','Company','Status','Reason','Candidates / registry','Review history']]
@@ -196,14 +207,18 @@ def export_sheets(rows):
     for row in rows:
         identity=json.loads(row.identity); result=json.loads(row.result); fields=result.get('fields',{})
         raw.append([row.id,row.raw])
-        if row.state in ('ready','approved') and not row.duplicate_of:
+        phones=set(verified_phone_fields(fields))
+        if row.state in ('ready','approved') and not row.duplicate_of and phones and all(fields.get(k,{}).get('value') for k in ('person_name','person_role')):
+            shown={k:v for k,v in fields.items() if not k.endswith('phone') or k in phones}
             note=result.get('notes','')+' '+('Missing person/contact fields are not verified.' if not fields.get('person_name') else '')
-            leads.append([fields.get(k,{}).get('value','') for k in ORDER]+[note.strip(),'Unknown'])
+            leads.append([shown.get(k,{}).get('value','') for k in ORDER]+[note.strip(),'Unknown'])
+        elif row.state in ('ready','approved'):
+            review_rows.append([row.id,identity.get('company_name',''),row.state,'Suitable evidenced phone, name or role missing','',''])
         elif row.state=='duplicate': duplicates.append([row.id,identity.get('company_name',''),row.duplicate_of])
         else: review_rows.append([row.id,identity.get('company_name',''),row.state,'; '.join(result.get('issues',[])),json.dumps({'candidates':result.get('candidates',{}),'registry':result.get('registry',{})},ensure_ascii=False),json.dumps(result.get('reviews',[]),ensure_ascii=False)])
         for k,v in fields.items():
             evidence_rows.append([row.id,identity.get('company_name',''),k,v.get('value',''),v.get('source_url',''),v.get('evidence_snippet',''),v.get('checked_at',''),v.get('basis','')])
-    return [('Leads',leads),('Evidence',evidence_rows),('Needs review',review_rows),('Duplicates',duplicates),('Raw input',raw)]
+    return [('Research only',leads),('Evidence',evidence_rows),('Needs review',review_rows),('Duplicates',duplicates),('Raw input',raw)]
 
 
 @router.post('/batches/{batch_id}/export')

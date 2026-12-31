@@ -44,7 +44,9 @@ class Profiles(unittest.TestCase):
         lead,_,checks=fixture();lead.category='Ecommerce'
         checks['fit']['requested_category']='Ecommerce'
         lead.phone=None;checks['contact_evidence'].pop('business_phone')
-        self.assertEqual(assess(lead,checks)['status'],'qualified')
+        from research.contact_v6 import contact_assess
+        self.assertEqual(assess(lead,checks)['status'],'needs_review')
+        self.assertEqual(contact_assess(lead,checks)['status'],'contact_qualified')
         lead.decision_maker_phone=None
         self.assertEqual(assess(lead,checks)['status'],'needs_review')
         lead.decision_maker_phone='07700900123'

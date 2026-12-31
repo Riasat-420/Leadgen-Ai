@@ -277,6 +277,9 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
     if not preserve_status: lead.status = 'researching'
     db.commit()
     checks: dict[str, Any] = {}
+    if isinstance(prior,dict):
+        for key in ('manual_audit_20261231','retained_agency_quality','prior_delivered_audit','suppressed','do_not_call','opt_out'):
+            if key in prior:checks[key]=prior[key]
     source_urls: list[str] = []
 
     try:
@@ -457,7 +460,7 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
             from datetime import timezone
             stamp=datetime.datetime.now(timezone.utc).isoformat()
             for key in ('decision_maker_name','decision_maker_title'):
-                checks['contact_evidence'][key]={'value':getattr(lead,key), 'source_url':registry['source_url'],'checked_at':stamp,'basis':'companies_house_active_officer'}
+                checks['contact_evidence'].setdefault(key,{'value':getattr(lead,key), 'source_url':registry['source_url'],'checked_at':stamp,'basis':'companies_house_active_officer'})
             match=exact_named_mail(lead.decision_maker_name,website_result.get('emails',[]),host(lead.website))
             if match and match==email(lead.decision_maker_email):
                 pg=next((p for p in website_result.get('pages',[]) if match in {email(e) for e in p.get('emails',[])}),None)
@@ -489,7 +492,7 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
         website_text=' '.join(' '.join(str(p.get(k) or '') for k in ('title','description','text')) for p in pages)
         checks['fit']={
             'identity':company_match(lead.business_name,website_text),
-            'niche':niche_match(requested_category,website_text,lead.category),
+            'niche':niche_match(requested_category,website_text,lead.category) or (get_profile(requested_category)['name']=='Ecommerce' and any(p.get('retail_controls') for p in pages)),
             'geography':geo_match(requested_country,requested_city,lead.address,website_text),
             'requested_category':requested_category,'requested_city':requested_city,'requested_country':requested_country,
         }

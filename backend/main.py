@@ -17,7 +17,8 @@ from research import evidence_ledger
 from migrate import run_migrations
 from outreach.email_sender import start_scheduler, stop_scheduler
 from config import ENABLE_OUTREACH
-from routers import leads, scraper, outreach, dashboard, settings
+from routers import callers, leads, scraper, outreach, dashboard, settings
+from routers import enrichment
 from routers import tracking, research, job_research, workspace_v6
 from routers import verification as verification_router
 import verification
@@ -38,6 +39,8 @@ app.add_middleware(
 )
 
 # ── Routers ────────────────────────────────────────────────
+app.include_router(callers.router)
+app.include_router(enrichment.router)
 app.include_router(leads.router)
 app.include_router(scraper.router)
 app.include_router(outreach.router)
@@ -52,7 +55,7 @@ app.include_router(verification_router.router)
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "service": "LeadGen AI", "runtime_version": "niche-role-v7.3-pilot-2026-12-31"}
+    return {"status": "ok", "service": "LeadGen AI", "runtime_version": "caller-policy-v8.0-2026-12-31"}
 
 # ── Static Frontend ────────────────────────────────────────
 FRONTEND_DIR = os.path.join(os.path.dirname(__file__), "..", "frontend")

@@ -62,8 +62,8 @@
   <div class="ws-hero"><div><div class="ws-eyebrow" id="brand-eyebrow">NSOL BPO / LEAD RESEARCH</div><h1 id="ws-greeting">Welcome, Dev Riasat.</h1><p>Here is your lead discovery and qualification overview.</p></div><div class="ws-actions"><select id="ws-days" class="filter-select" onchange="loadDashboard()" aria-label="Dashboard date range"><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select><button class="btn btn-primary" onclick="showView('scraper')"><i data-lucide="plus"></i> New research batch</button></div></div>
   <div class="ws-kpis">
     <article class="ws-card ws-kpi"><div class="ws-kpi-head">Master tracker leads <span class="ws-kpi-icon"><i data-lucide="scan-search"></i></span></div><strong id="ws-discovered">—</strong><p>Synced UK tracker records</p></article>
-    <article class="ws-card ws-kpi"><div class="ws-kpi-head">Qualified <span class="ws-kpi-icon"><i data-lucide="badge-check"></i></span></div><strong id="ws-contact">—</strong><p>Includes <span id="ws-agency">-</span> agency-qualified; direct contact may be missing</p></article>
-    <article class="ws-card ws-kpi"><div class="ws-kpi-head">Fully enriched <span class="ws-kpi-icon"><i data-lucide="shield-check"></i></span></div><strong id="ws-full">—</strong><p>Separate business and decision-maker details</p></article>
+    <article class="ws-card ws-kpi"><div class="ws-kpi-head">Qualified · saved <span class="ws-kpi-icon"><i data-lucide="badge-check"></i></span></div><strong id="ws-contact">—</strong><p>Includes <span id="ws-agency">-</span> agency records with a phone. Screening is separate.</p></article>
+    <article class="ws-card ws-kpi"><div class="ws-kpi-head">Fully enriched · saved <span class="ws-kpi-icon"><i data-lucide="shield-check"></i></span></div><strong id="ws-full">—</strong><p>Separate business and decision-maker details</p></article>
     <article class="ws-card ws-kpi"><div class="ws-kpi-head">Needs review <span class="ws-kpi-icon"><i data-lucide="circle-alert"></i></span></div><strong id="ws-review">—</strong><p>Missing or ambiguous contact details</p></article>
   </div>
   <div class="ws-info" id="ws-tracker-reconciliation"><i data-lucide="database"></i><div>Checking tracker reconciliation...</div></div>
@@ -222,7 +222,7 @@
             <button class="table-pan-btn" type="button" title="Scroll table left" aria-label="Scroll spreadsheet left" onclick="panLeadTable('spreadsheet-table-wrap',-1)"><i data-lucide="chevron-left"></i></button>
             <button class="table-pan-btn" type="button" title="Scroll table right" aria-label="Scroll spreadsheet right" onclick="panLeadTable('spreadsheet-table-wrap',1)"><i data-lucide="chevron-right"></i></button>
             <button class="btn btn-sm" onclick="copyLeadSpreadsheet()">Copy page</button>
-            <button class="btn btn-sm" onclick="downloadLeadSpreadsheetCsv()">Download CSV</button>
+            <button class="btn btn-sm" onclick="downloadLeadSpreadsheetCsv()">Research CSV (unscreened)</button>
           </div>
         </div>
         <div class="table-wrap lead-horizontal-scroll spreadsheet-wrap" id="spreadsheet-table-wrap" tabindex="0" aria-label="Editable lead spreadsheet. Scroll horizontally to see all columns."><table class="leads-table spreadsheet-table" id="lead-spreadsheet">
@@ -267,7 +267,7 @@
             <label class="discover-mode" data-mode="contact_qualified"><input type="radio" name="discover-mode" value="contact_qualified" /><span><strong>Independent-owner fallback</strong><small>Named work email and phone; full contacts first, for supported contact-first niches.</small></span></label>
             <label class="discover-mode discover-mode-wide" data-mode="research"><input type="radio" name="discover-mode" value="research" /><span><strong>Research only</strong><small>Discover candidates and retain incomplete contacts for later review.</small></span></label>
           </div>
-          <select id="maps-mode" class="form-input" hidden aria-label="Batch mode"><option value="qualified" selected>Fully enriched</option><option value="contact_qualified">Contact-qualified</option><option value="research">Research only</option></select>
+          <select id="maps-mode" class="form-input" hidden aria-label="Batch mode"><option value="caller">Phone-backed research</option><option value="qualified" selected>Fully enriched</option><option value="contact_qualified">Contact-qualified</option><option value="research">Research only</option></select>
           <p class="discover-mode-note" id="discover-mode-note" aria-live="polite">Qualification rules follow the selected niche.</p>
           <div class="discover-checks" aria-label="Research checks">
             <span><i data-lucide="check-circle-2"></i> Named decision maker</span><span><i data-lucide="check-circle-2"></i> Work email</span><span><i data-lucide="check-circle-2"></i> Direct work phone</span><span><i data-lucide="shield-check"></i> Master tracker dedupe</span><span><i data-lucide="link-2"></i> Social profiles when verified</span><span><i data-lucide="briefcase-business"></i> Hiring signals when found</span>
@@ -280,15 +280,22 @@
           <div class="discover-source-grid" aria-label="Discovery sources">
             <button type="button" class="discover-source" data-source="auto" aria-pressed="true"><i data-lucide="sparkles"></i><span><strong>Auto / free-first</strong><small>Approved adapters or local research</small></span></button>
             <button type="button" class="discover-source" data-source="contact_first" aria-pressed="false"><i data-lucide="contact-round"></i><span><strong>Professional directories</strong><small>Contact-first sources</small></span></button>
-            <button type="button" class="discover-source" data-source="hybrid" aria-pressed="false"><i data-lucide="workflow"></i><span><strong>Hybrid pilot (free)</strong><small>Parallel actors · max 100 leads</small></span></button>
+            <button type="button" class="discover-source" data-source="approved_websites" aria-pressed="false"><i data-lucide="shield-check"></i><span><strong>Approved websites</strong><small>17 UK niches · up to 200</small></span></button>
+            <button type="button" class="discover-source" data-source="hybrid" aria-pressed="false"><i data-lucide="workflow"></i><span><strong>Hybrid pilot (free)</strong><small>UK estate agents · max 100</small></span></button>
             <button type="button" class="discover-source" data-source="local" aria-pressed="false"><i data-lucide="globe"></i><span><strong>Local discovery</strong><small>Maps and company websites</small></span></button>
             <button type="button" class="discover-source" data-source="nhs_ods" aria-pressed="false"><i data-lucide="hospital"></i><span><strong>NHS directory</strong><small>UK dental / GP research</small></span></button>
             <button type="button" class="discover-source" data-source="apify" aria-pressed="false"><i data-lucide="coins"></i><span><strong>Apify (paid)</strong><small>Explicit spending cap required</small></span></button>
           </div>
-          <select id="maps-provider" class="form-input" hidden aria-label="Discovery source"><option value="auto" selected>Auto (local first, no Apify credits)</option><option value="apify">Apify (uses account credits)</option><option value="local">Local Playwright + built-in website crawler</option><option value="contact_first">V6 contact-first official directories (free)</option><option value="hybrid">Hybrid V7.2 pilot (free)</option><option value="nhs_ods">NHS directory - fast UK dental / GP research</option></select>
+          <div class="form-group" id="caller-inputs" style="margin-top:14px" hidden>
+            <label class="form-label" for="caller-seeds">Approved website list · CSV</label>
+            <input id="caller-seeds" class="form-input" type="file" accept=".csv" />
+            <small>All 17 enabled UK niches. Use the headers Company Name and Company Website. Enter one HTTPS website per row. <a href="/caller-input.csv" download>Download template</a></small>
+            <label><input type="checkbox" id="caller-approved"> I have permission to research these websites automatically for commercial use and retain evidence.</label>
+          </div>
+          <select id="maps-provider" class="form-input" hidden aria-label="Discovery source"><option value="auto" selected>Auto (local first, no Apify credits)</option><option value="apify">Apify (uses account credits)</option><option value="local">Local Playwright + built-in website crawler</option><option value="contact_first">V6 contact-first official directories (free)</option><option value="approved_websites">Approved websites</option><option value="hybrid">Estate pilot (free)</option><option value="nhs_ods">NHS directory - fast UK dental / GP research</option></select>
           <div id="ws-paid-cap-field" hidden class="ws-paid-cap"><label class="form-label" for="ws-paid-cap">Maximum approved spend (USD)</label><input id="ws-paid-cap" type="number" min="0.01" step="0.01" class="form-input" placeholder="Enter explicit budget cap"><small>No paid job runs without a positive cap and your confirmation.</small></div>
           <details class="discover-advanced"><summary><i data-lucide="database"></i> Master tracker duplicate exclusions <span id="discover-tracker-short">Checking snapshot...</span></summary>
-            <div class="form-group"><label class="form-label" for="tracker-exclusions">Update tracker snapshot (optional)</label><input id="tracker-exclusions" type="file" accept=".xlsx,.csv" class="form-input" onchange="uploadTrackerExclusions(this)" /><small>Only hashed identity keys are stored. Your online tracker is not changed.</small><div id="tracker-exclusions-status" aria-live="polite"></div><small id="niche-tracker-snapshot"></small><div id="v5-niche-metrics" hidden></div><button class="btn btn-sm" onclick="showView('niche-profiles')">View qualification coverage by niche</button></div>
+            <div class="form-group"><label class="form-label" for="tracker-exclusions">Update tracker snapshot (required before caller release)</label><input id="tracker-exclusions" type="file" accept=".xlsx,.csv" class="form-input" onchange="uploadTrackerExclusions(this)" /><small>Only hashed identity keys are stored. Your online tracker is not changed.</small><div id="tracker-exclusions-status" aria-live="polite"></div><small id="niche-tracker-snapshot"></small><div id="v5-niche-metrics" hidden></div><button class="btn btn-sm" onclick="showView('niche-profiles')">View qualification coverage by niche</button></div>
           </details>
         </section>
         <div class="discover-launch"><button class="btn btn-primary btn-full" id="scrape-btn" onclick="startScrape()"><i data-lucide="play"></i> Start research <i data-lucide="arrow-right"></i></button></div>
@@ -383,8 +390,38 @@
   </section>
 <section class="view" id="view-exports">
 <div class="ws-hero"><div><div class="ws-eyebrow">DATA DELIVERY</div><h1>Exports</h1><p>Download research batches with qualification-specific rows and source evidence.</p></div><div class="ws-actions"><a class="btn btn-secondary" href="/verify.html">Import &amp; Verify</a><button class="btn btn-primary" onclick="openJobSpreadsheet()">Open lead spreadsheet</button></div></div>
-<div class="ws-info"><i data-lucide="shield-check"></i><div><strong>Export policy</strong><p>Qualified and contact-qualified jobs export only records that pass the selected evidence gate. Research-only exports may contain incomplete candidates. Select a stricter export tier to filter an existing batch without modifying it. UK phone values stay as text in XLSX; notes and source evidence remain attached. No data is edited by a download.</p></div></div>
-<article class="ws-card"><div class="ws-card-head"><div><h2>Research batch exports</h2><p>Select a batch, download the XLSX or open the editable spreadsheet.</p></div><div class="ws-actions"><select id="ws-export-tier" class="filter-select" aria-label="Export qualification tier" onchange="updateExportTierLinks()"><option value="job">Original job mode</option><option value="full">Fully enriched only</option><option value="contact">Contact-qualified or full</option></select><button class="btn btn-sm" onclick="loadWorkspaceExports()">Refresh</button></div></div><div class="ws-scroll"><table class="ws-table"><thead><tr><th>Batch</th><th>Mode</th><th>Target leads</th><th>Status</th><th>Actions</th></tr></thead><tbody id="ws-export-jobs"><tr><td colspan="5" class="ws-empty">Loading batches…</td></tr></tbody></table></div></article>
+<div class="ws-info"><i data-lucide="shield-check"></i><div><strong>Caller release</strong><p>Research downloads are unscreened. To produce a caller list, choose a completed Approved websites batch, review the evidence and screen each number. Update the full tracker in Discover Leads within one hour of release.</p></div></div>
+<article class="ws-card" style="padding:18px;margin-bottom:16px">
+  <div class="ws-card-head"><div><h2>UK website and decision-maker research</h2><p>Companies House shortlist · 17 UK niches</p></div><button class="btn btn-secondary" id="uk-refresh" onclick="refreshUKShortlist()" disabled>Refresh matches</button></div>
+  <p id="uk-summary" role="status" class="ws-small">Checking the local shortlist…</p>
+  <div id="uk-results" hidden>
+    <div class="form-group"><label for="uk-niche">Coverage</label><select class="form-input" id="uk-niche" onchange="showUKCoverage()"></select></div>
+    <p id="uk-coverage" class="ws-small" aria-live="polite"></p>
+    <div class="ws-actions">
+      <a download class="btn btn-primary" href="/api/uk-research/download/review">Matched sites and people</a>
+      <a download class="btn btn-sm" href="/api/uk-research/download/all">All companies</a>
+      <a download class="btn btn-sm" href="/api/uk-research/download/niches">Files by niche</a>
+      <a download class="btn btn-sm" href="/api/uk-research/download/coverage">Coverage CSV</a>
+    </div>
+    <p class="ws-small">All downloads cover the whole shortlist. Directors and people with significant control are candidates for review. Check current responsibilities and website permissions before using Approved websites. All records are unscreened.</p>
+  </div>
+</article>
+<article class="ws-card" style="padding:18px;margin-bottom:16px">
+  <h2>Screened caller list</h2>
+  <div class="form-group"><label for="caller-job">Approved website batch</label><select class="form-input" id="caller-job" onchange="previewCallers()"></select></div>
+  <p class="ws-small" id="caller-preview" role="status"></p>
+  <p class="ws-small" id="caller-diagnostics"></p>
+  <div id="caller-release" hidden>
+    <div class="ws-actions"><a class="btn btn-sm" id="caller-review" download>Review evidence</a><a class="btn btn-sm" id="caller-screening" download>Screening CSV</a></div>
+    <p class="ws-small">Use actual screening results from the last 24 hours. Enter clear for TPS, CTPS and Internal only after each check passes, yes for Reviewed after confirming identity, role and route suitability, and an ISO date with timezone for CheckedAt. Keep both Reference and Phone unchanged. Every number on a record must pass.</p>
+    <input type="file" class="form-input" accept=".csv" id="caller-results" aria-label="Completed screening CSV">
+    <label><input type="checkbox" id="caller-confirm"> I confirm the full tracker is current, prior deliveries are covered, and the source rights, lawful basis and screening checks are complete.</label>
+    <p class="ws-small">The first release records the cleared subset as delivered. Re-downloads require fresh checks for those same records.</p>
+    <button class="btn btn-primary" id="caller-download" onclick="releaseCallers()">Release caller XLSX</button>
+  </div>
+</article>
+<div class="ws-info"><i data-lucide="info"></i><div><strong>Research downloads</strong><p>These files are for review only. Select a research tier to filter an existing batch without modifying it. UK phone values stay as text in XLSX; notes and source evidence remain attached. No data is edited by a download.</p></div></div>
+<article class="ws-card"><div class="ws-card-head"><div><h2>Research batch exports</h2><p>Select a batch, download the XLSX or open the editable spreadsheet.</p></div><div class="ws-actions"><select id="ws-export-tier" class="filter-select" aria-label="Export qualification tier" onchange="updateExportTierLinks()"><option value="job">Original job mode</option><option value="full">Fully enriched only</option><option value="contact">Contact-qualified or full</option></select><button class="btn btn-sm" onclick="loadWorkspaceExports()">Refresh</button></div></div><div class="ws-scroll"><table class="ws-table"><thead><tr><th>Batch</th><th>Mode</th><th>Recorded results</th><th>Status</th><th>Actions</th></tr></thead><tbody id="ws-export-jobs"><tr><td colspan="5" class="ws-empty">Loading batches…</td></tr></tbody></table></div></article>
 </section>
 <section class="view" id="view-source-library">
 <div class="ws-hero"><div><div class="ws-eyebrow">RESEARCH INTELLIGENCE</div><h1>Source Library</h1><p>Inspect approved directory adapters, observed coverage and live source health.</p></div><div class="ws-actions"><button class="btn btn-primary" onclick="loadSourceLibrary()">Refresh sources</button></div></div>
@@ -394,7 +431,7 @@
 </section>
 <section class="view" id="view-niche-profiles">
 <div class="ws-hero"><div><div class="ws-eyebrow">QUALIFICATION POLICY</div><h1>Niche Profiles</h1><p>Configure niche-specific contact requirements and approved discovery sources.</p></div><div class="ws-actions"><button class="btn btn-primary" onclick="editWorkspaceNiche()">New niche</button><button class="btn btn-secondary" onclick="loadWorkspaceNiches()">Refresh</button></div></div>
-<div class="ws-info"><i data-lucide="badge-check"></i><div><strong>Mandatory evidence stays in place</strong><p>Identity, UK location, genuine decision-maker role and source evidence are always required. Ecommerce can use one explicitly attributed phone; other profiles use separate business and decision-maker numbers by default.</p></div></div>
+<div class="ws-info"><i data-lucide="badge-check"></i><div><strong>Mandatory evidence stays in place</strong><p>Identity, UK location, genuine decision-maker role and source evidence are always required. Full enrichment requires two distinct phone and email routes. One attributable work line can qualify for caller research.</p></div></div>
 <article class="ws-card" id="ws-niche-editor" hidden><div class="ws-card-head"><div><h2 id="ws-niche-edit-title">Edit niche</h2><p>Changes apply to future research; existing saved records remain intact.</p></div><button class="btn btn-sm" onclick="document.getElementById('ws-niche-editor').hidden=true">Close</button></div><form onsubmit="saveWorkspaceNiche(event)" class="ws-edit-form"><label>Name<input id="ws-niche-name" class="form-input" required maxlength="120" placeholder="e.g. Plumbing"></label><label>Aliases (comma-separated)<input id="ws-niche-aliases" class="form-input" placeholder="e.g. plumber, heating engineer"></label><label>Phone policy<select id="ws-niche-phone" class="form-input"><option value="dual">Separate business + decision-maker</option><option value="one_attributed">One explicitly attributed number</option></select></label><label>Approved contact adapters (comma-separated)<input id="ws-niche-adapters" class="form-input" placeholder="Leave blank for standard public research"></label><label class="ws-checkbox"><input id="ws-niche-enabled" type="checkbox" checked> Enabled for discovery</label><button type="submit" class="btn btn-primary">Save niche profile</button><div id="ws-niche-editor-status" role="status"></div></form></article>
 <div id="ws-niche-grid" class="ws-niche-grid"><div class="ws-empty">Loading configured niches…</div></div>
 <article class="ws-card ws-mt"><div class="ws-card-head"><div><h2>Tracker snapshot</h2><p>Local hashed exclusion index. No changes are made to your online sheet.</p></div><button class="btn btn-sm" onclick="showView('scraper')">Update tracker index</button></div><div id="ws-tracker-info" class="ws-small">Loading…</div></article>
@@ -979,12 +1016,12 @@
 
 <script src="js/api.js?v=20261228-1"></script>
 <script src="js/app.js?v=20261230-v6c"></script>
-<script src="js/leads.js?v=20261230-v71"></script>
-<script src="js/scraper.js?v=20261230-layout3"></script>
+<script src="js/leads.js?v=20261231-v80"></script>
+<script src="js/scraper.js?v=20261231-v80"></script>
 <script src="js/outreach.js?v=20261217-2"></script>
 <script src="js/settings.js?v=20261228-1"></script>
 <script src="js/inbox.js?v=20261217-2"></script>
-<script src="js/workspace.js?v=20261230-v71"></script>
+<script src="js/workspace.js?v=20261231-v802"></script>
 <script src="js/branding.js?v=20261230-v1"></script>
 <!-- Initialize Lucide icons after all content is loaded -->
 <script>if(window.lucide) lucide.createIcons();</script>

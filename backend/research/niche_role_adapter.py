@@ -10,6 +10,8 @@ _STORY = re.compile(r"(?:about|our-story|meet-the-team|leadership|our-people|man
 _NAME = r"[A-Z][a-z]+(?:[-'][A-Z]?[a-z]+)?(?:\s+[A-Z][a-z]+(?:[-'][A-Z]?[a-z]+)?){1,3}"
 _ROLE = r"Managing Director|Creative Director|Co-Founder|Co-founder|Founder|Director|Owner|Chief Executive Officer|CEO|Principal|Managing Partner|Branch Manager"
 _PATTERNS = [
+    re.compile(r"\b(?:Meet our|Meet the|Our|Your)\s+(?P<role>(?i:co-founder|founder|owner|managing director|branch manager))\s*[:,–—-]\s*(?P<name>"+_NAME+r")(?=$|[,.;!|]|\s+(?:is|has|runs|leads|Email|Contact)\b)"),
+    re.compile(r"\b(?P<role>"+_ROLE+r")\s*[:–—]\s*(?P<name>"+_NAME+r")(?=$|[,.;!|]|\s+(?:is|has|runs|leads|Email|Contact)\b)"),
     re.compile(r"\bName:\s*(?P<name>"+_NAME+r")\s+Position:\s*(?P<role>"+_ROLE+r")(?=\s+(?:Profile|Biography|Bio|Email|Contact):|[,.;]|$)"),
     re.compile(r"\b(?P<name>"+_NAME+r")\s*[(]\s*(?P<role>"+_ROLE+r")\s*[)]"),
     re.compile(r"\b(?P<name>"+_NAME+r")\s*[,–—-]\s*(?P<role>"+_ROLE+r")(?=[,.!;|]|$|\s+(?:Sound Off|Contact|Read more|Email|About|Our|How We Work)\b)"),
@@ -21,7 +23,9 @@ _BAD = re.compile(r"\b(?:former|previous|retired|late|deceased|past|assistant|de
 _BAD_NAME = re.compile(r"\b(?:our|the|company|team|about|contact|meet|founder|director|owner|position|name|profile|british|london|united|kingdom|shop|story|read|more|current)\b",re.I)
 def role_candidates(lead, pages):
     """Return only explicit, current role/name evidence on a matched business's own page."""
-    if get_profile(getattr(lead,'category',''))['name'] not in _PROFILES:return []
+    from research.uk_sources import RULES
+    supported = RULES if getattr(lead,'source',None)=='approved_websites' else _PROFILES
+    if get_profile(getattr(lead,'category',''))['name'] not in supported:return []
     domain=host(getattr(lead,'website',''))
     if not domain:return []
     matched=[p for p in pages if host(p.get('url'))==domain and valid_source(p.get('url'))]
@@ -63,21 +67,20 @@ def agency_marker(lead, checks, pages, targeted_results):
     if not exact('decision_maker_name',name,norm) or not exact('decision_maker_title',title,norm):return None
     if ev['decision_maker_name']['source_url']!=ev['decision_maker_title']['source_url']:return None
     if phone(getattr(lead,'decision_maker_phone',None),'UK') and email(getattr(lead,'decision_maker_email',None)):return None
+    # Registry membership alone does not document a direct-contact search.
     # Unrelated search output, blocked requests and empty results do not prove
     # that a second discovery lane was meaningfully tried.
     related=[v for v in targeted_results if valid_source(v.get('url')) and (host(v['url'])==domain or company_match(getattr(lead,'business_name',''),str(v.get('title',''))+' '+str(v.get('snippet',''))) and name_match(name,str(v.get('title',''))))]
     registry=checks.get('company_registry',{})
     registry_match=registry.get('status')=='matched' and any(name_match(p.get('name'),name) for p in registry.get('people',[]))
-    if not related and not registry_match:return None
-    for field,attr,normalizer in [('business_phone','phone',lambda v:phone(v,'UK')),('business_email','email',email),('named_email','decision_maker_email',email)]:
-        value=getattr(lead,attr,None)
-        actual_field='decision_maker_email' if field=='named_email' else field
-        if field=='named_email' and shared_email(value):continue
-        if not exact(actual_field,value,normalizer):continue
-        route=ev[actual_field]['source_url']
-        if host(route)!=domain:continue
-        return {'version':1,'status':'verified','subtype':'agency_qualified','direct_contact_status':'attempted_unavailable','country':'UK',
+    if not related:return None
+    from research.safeguards import suitable
+    if not suitable(phone(getattr(lead,'phone',None),'UK'), ev.get('business_phone',{}).get('excerpt','')):return None
+    value=lead.phone
+    if not exact('business_phone',value,lambda v:phone(v,'UK')):return None
+    route=ev['business_phone']['source_url']
+    if host(route)!=domain:return None
+    return {'version':1,'status':'verified','subtype':'agency_qualified','direct_contact_status':'attempted_unavailable','country':'UK',
                 'decision_maker_name':name,'decision_maker_title':title,'business_source':official[0]['url'],
-                'identity_source':ev['decision_maker_name']['source_url'],'route_source':route,'route_type':field,'route_value':value,
+                'identity_source':ev['decision_maker_name']['source_url'],'route_source':route,'route_type':'business_phone','route_value':value,
                 'audited_at':datetime.now(timezone.utc).isoformat(),'attempts':{'official_pages':len(official),'related_search_results':len(related),'registry_match':bool(registry_match)}}
-    return None

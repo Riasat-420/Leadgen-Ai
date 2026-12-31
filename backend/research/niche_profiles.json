@@ -97,7 +97,6 @@
         }
       ],
       "contact_adapters": [
-        "exp",
         "tle",
         "hortons",
         "avenue",

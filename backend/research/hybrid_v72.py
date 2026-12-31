@@ -20,7 +20,7 @@ from research.pipeline import enrich_lead
 from scrapers.providers import public_search
 from research.evidence_ledger import save_live
 
-FASHION_SOURCE={'label':'British Made Clothing brand index','url':'https://www.britishmadeclothing.co.uk/brands','detail_path':'/brands','enabled':True,'max_bytes':3000000}
+FASHION_SOURCE={'label':'British Made Clothing brand index','url':'https://www.britishmadeclothing.co.uk/brands','detail_path':'/brands','enabled':False,'max_bytes':3000000}
 NATIONAL={'uk','united kingdom','gb','nationwide','all uk'}
 FASHION=re.compile(r'\b(fashion|clothing|apparel|footwear|menswear|womenswear|garments?)\b',re.I)
 
@@ -46,8 +46,7 @@ def fashion_cards(html,source=FASHION_SOURCE):
 async def search(q,n):return await cached_search(public_search,q,n)
 
 async def fashion_discover():
-    page=await fetch_public_source(FASHION_SOURCE['url'],FASHION_SOURCE)
-    return fashion_cards(page['html'])
+    raise ValueError('Commercial use of this source is on hold. Use an authorised domain list.')
 
 async def run_actors(producers,process,*,workers=3,capacity=16,stop=None,metrics=None,on_progress=None,max_candidates=None):
     """Pure coordinator. Producers and consumers overlap; bounded backpressure.

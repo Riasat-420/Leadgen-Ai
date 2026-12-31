@@ -337,7 +337,8 @@ async def enrich(lead,db,*,reader=read_page,searcher=free_search,target=None):
     retry=bool(checks['page_errors'] or any(x['errors'] and not x['results'] for x in checks['search'])) and lead.qualification_status!='qualified'
     checks['retryable_provider_failure']=retry
     # Keep historical agency audit available, but revalidate against current fit/evidence.
-    if isinstance(prior.get('agency_quality'),dict):checks['agency_quality']=prior['agency_quality']
+    for key in ('agency_quality','retained_agency_quality','manual_audit_20261231','suppressed','do_not_call'):
+        if key in prior:checks[key]=prior[key]
     checks['run_metrics']={'revision':71,'elapsed_seconds':round(time.monotonic()-started,2),'paid':False,'fields_added':[x['field'] for x in changes],'new_verified_fields':sorted(new_verified),'before_tier':old_tier,'after_tier':classify(lead,checks)['tier']}
     try:src=json.loads(lead.research_sources or '[]')
     except Exception:src=[]

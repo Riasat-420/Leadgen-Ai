@@ -198,8 +198,8 @@ async function copyLeadSpreadsheet() {
 }
 function downloadLeadSpreadsheetCsv() {
   const rows = [['ID', ..._sheetColumns.map(([,label]) => label)], ..._spreadsheetRows.map(lead => [lead.id, ..._sheetColumns.map(([key]) => lead[key] || '')])];
-  const csv = rows.map(row => row.map(value => `"${String(value).replace(/"/g,'""')}"`).join(',')).join('\r\n');
-  const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})); link.download = 'leadgen-spreadsheet-page.csv'; link.click(); URL.revokeObjectURL(link.href);
+  const csv = rows.map(row => row.map(value => `"${String(value).replace(/^([=+@\-\t\r])/,"'$1").replace(/"/g,'""')}"`).join(',')).join('\r\n');
+  const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})); link.download = 'research-only-unscreened-page.csv'; link.click(); URL.revokeObjectURL(link.href);
 }
 
 async function loadLeadJobFilter(force = false) {
