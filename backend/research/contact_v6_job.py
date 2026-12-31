@@ -159,7 +159,10 @@ async def run_async(job_id):
                     lead.qualification_reason='; '.join(full['reasons'] if lead.qualification_status=='qualified' else contact['reasons']+['Full enrichment: '+'; '.join(full['reasons'])])
                     lead.research_checks=json.dumps(checks,ensure_ascii=False)
                     lead.research_sources=json.dumps(lead.source_urls.splitlines(),ensure_ascii=False)
-                    db.add(lead);current.update(keys);count['saved']+=1
+                    db.add(lead);db.flush()
+                    from research.evidence_ledger import save_live
+                    save_live(db,lead,checks)
+                    current.update(keys);count['saved']+=1
                     count['qualified']+=int(lead.qualification_status=='qualified')
                     count['contact_qualified']+=int(lead.qualification_status in ('qualified','contact_qualified'))
                     count['social']+=bool(rec.get('socials'))

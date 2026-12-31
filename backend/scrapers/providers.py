@@ -6,11 +6,14 @@ scrapers can be swapped without changing the lead database or Gemini prompts.
 import httpx
 import asyncio
 import random
+import time
+from xml.etree import ElementTree
 from bs4 import BeautifulSoup
 from urllib.parse import quote, urlsplit
 from config import FIRECRAWL_API_KEY, FIRECRAWL_BASE_URL, FIRECRAWL_LOCAL, SCRAPE_DELAY_MIN, SCRAPE_DELAY_MAX, SCRAPE_PROXY
-from scrapers.site_crawler import crawl_website, parse_page, public_url, contact_link_priority
+from scrapers.site_crawler import crawl_website, parse_page, public_url, contact_link_priority, canonical_contact_url, contact_url_key, ordered_contact_links
 from scrapers.estate_agents import clean_url
+from research.research_cache import CACHE
 
 
 
@@ -31,7 +34,7 @@ def provider_status() -> list[dict]:
     ]
 
 
-async def firecrawl_scrape(url: str, *, max_pages: int=9, request_timeout: float=15) -> dict:
+async def firecrawl_scrape(url: str, *, max_pages: int=5, request_timeout: float=8) -> dict:
     if not FIRECRAWL_API_KEY and not FIRECRAWL_LOCAL:
         raise RuntimeError("FIRECRAWL_API_KEY is not configured")
     headers = {"Content-Type": "application/json"}
@@ -57,22 +60,16 @@ async def firecrawl_scrape(url: str, *, max_pages: int=9, request_timeout: float
         }
         domain = (urlsplit(url).hostname or "").removeprefix("www.").lower()
         targets = []
-        visited = {url}
+        visited = [url]
         errors = []
         def discover(parsed):
-            for link in parsed.get("links", []):
-                parts = urlsplit(link)
-                if parts.scheme in {"http", "https"} and (parts.hostname or "").removeprefix("www.").lower() == domain:
-                    if link not in targets and link not in visited:
-                        targets.append(link)
-            targets.sort(key=contact_link_priority)
+            targets[:]=ordered_contact_links(parsed.get('links',[])+targets,domain,visited)
         discover(first_parsed)
         pages = [(url, first, first_parsed)]
-        # One failed subsidiary page must not discard all the earlier evidence.
-        # Stay within the existing four additional request budget.
-        while targets and len(visited) < max(1,min(max_pages,9)):
+        while targets and len(visited) < max(1,min(max_pages,6)):
+            if any(p.get('email') and p.get('work_phone') for _,_,pg in pages for p in pg.get('people',[])) and any(pg.get('business_emails') for _,_,pg in pages) and any(pg.get('business_phones') for _,_,pg in pages):break
             target=targets.pop(0)
-            visited.add(target)
+            visited.append(target)
             await asyncio.sleep(random.uniform(SCRAPE_DELAY_MIN, SCRAPE_DELAY_MAX))
             try:
                 data = await scrape_page(target)
@@ -82,7 +79,9 @@ async def firecrawl_scrape(url: str, *, max_pages: int=9, request_timeout: float
                     pages.append((target, data, parsed_page))
                     discover(parsed_page)
             except Exception as exc:
-                errors.append({"url":target,"error":type(exc).__name__})
+                status=getattr(getattr(exc,'response',None),'status_code',None)
+                errors.append({"url":target,"error":f'HTTP_{status}' if status else type(exc).__name__})
+                if status in (401,403,429):break
     parsed = first_parsed
     for _, _, page in pages[1:]:
         for key in ("emails", "phones", "socials", "people"):
@@ -139,36 +138,47 @@ async def duckduckgo_search(query: str, limit: int = 10) -> list[dict]:
     return [r for r in results if r.get('url')]
 
 
+SEARCH_COOLDOWN={}
+async def bing_rss_search(query,limit=10):
+    async with httpx.AsyncClient(timeout=7,follow_redirects=False,headers={'User-Agent':'LeadGen-AI public research/1.0'}) as client:
+        r=await client.get('https://www.bing.com/search',params={'q':query,'format':'rss'})
+        r.raise_for_status()
+        if len(r.content)>1_000_000:raise ValueError('Search response too large')
+    root=ElementTree.fromstring(r.content)
+    return [{'title':x.findtext('title') or '', 'url':clean_url(x.findtext('link')), 'snippet':x.findtext('description') or ''} for x in root.findall('./channel/item')[:limit] if clean_url(x.findtext('link'))]
+
 async def public_search(query: str, limit: int = 10) -> dict:
-    """Search free public web results only; paid services are never an implicit fallback."""
-    errors = []
-    try:
-        results = await duckduckgo_search(query, limit)
-        if results:
-            return {"provider": "duckduckgo", "results": results, "errors": errors}
-    except Exception as exc:
-        errors.append({"provider": "duckduckgo", "error": type(exc).__name__})
-    return {"provider": None, "results": [], "errors": errors}
+    """Use free public search with circuit breaker, never paid fallback."""
+    errors=[]
+    for provider,fn,site in [('duckduckgo',duckduckgo_search,'https://html.duckduckgo.com'),('bing_rss',bing_rss_search,'https://www.bing.com')]:
+        if SEARCH_COOLDOWN.get(provider,0)>time.monotonic():
+            errors.append({'provider':provider,'error':'cooldown'});continue
+        try:
+            await CACHE.rate_limit(site,1.1)
+            results=await asyncio.wait_for(fn(query,limit),timeout=9)
+            if results:return {'provider':provider,'results':results,'errors':errors}
+            errors.append({'provider':provider,'error':'no_results'})
+        except Exception as exc:
+            SEARCH_COOLDOWN[provider]=time.monotonic()+60
+            errors.append({'provider':provider,'error':type(exc).__name__})
+    return {'provider':None,'results':[],'errors':errors}
 
 
-async def crawl_with_fallback(url: str) -> dict:
-    """Prefer Firecrawl when configured, otherwise use the local safe crawler."""
-    errors = []
-    result=None
+async def crawl_with_fallback(url: str, *, max_pages=5) -> dict:
+    """One bounded contact plan, not two full duplicate crawls. Paid API is never implicit."""
+    errors=[]
     if FIRECRAWL_LOCAL:
         try:
-            result = await firecrawl_scrape(url)
-            if result.get('pages') and any(p.get('business_emails') and p.get('business_phones') for p in result['pages']) and any(p.get('email') and p.get('work_phone') for p in result.get('people',[])):
+            result=await asyncio.wait_for(firecrawl_scrape(url,max_pages=max_pages,request_timeout=6),timeout=25)
+            # Once Firecrawl returned usable HTML evidence, do not repeat the whole site.
+            if any(p.get('text') or p.get('emails') or p.get('phones') or p.get('people') for p in result.get('pages',[])):
+                result['status']='partial' if result.get('errors') else 'completed'
                 return result
         except Exception as exc:
-            errors.append({"provider": "firecrawl", "error": type(exc).__name__})
-    local = await crawl_website(url, max_pages=10, budget=55)
-    if result:
-        for field in ('pages','people','emails','phones','socials','errors'):
-            for value in result.get(field,[]):
-                if value not in local.setdefault(field,[]): local[field].append(value)
-        if local.get('pages'): local['status']='partial' if local.get('errors') else 'completed'
-        local["provider"] = "firecrawl+local"
-    else: local["provider"] = "local"
-    local["fallback_errors"] = errors
+            errors.append({'provider':'firecrawl','error':type(exc).__name__})
+            status=getattr(getattr(exc,'response',None),'status_code',None)
+            if status in (401,403,429):
+                return {'provider':'firecrawl','status':'failed','pages':[],'people':[],'emails':[],'phones':[],'socials':[],'errors':errors}
+    local=await crawl_website(url,max_pages=max_pages,budget=28 if max_pages>1 else 10)
+    local['provider']='local';local['fallback_errors']=errors
     return local

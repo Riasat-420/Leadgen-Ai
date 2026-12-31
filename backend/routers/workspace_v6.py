@@ -28,26 +28,26 @@ def parse(v):
     except (ValueError,TypeError):return {}
 def iso(v):return v.isoformat() if v else None
 def counts(db,days):
-    total=Counter({k:0 for k in ('discovered','qualified','contact_qualified','fully_enriched','needs_review','duplicate','blocked','rejected','verified_contact','verified_full','saved_data_only','tracker_imported','other_sources','uk_records','outside_uk')})
+    total=Counter({k:0 for k in ('discovered','qualified','agency_qualified','contact_qualified','fully_enriched','needs_review','duplicate','blocked','rejected','verified_contact','verified_full','saved_data_only','tracker_imported','other_sources','uk_records','outside_uk')})
     master_mode=master_enabled(db)
-    total.update({'staging':0,'staging_qualified':0,'staging_fully_enriched':0,'staging_evidence_verified':0})
+    total.update({'staging':0,'staging_qualified':0,'staging_agency_qualified':0,'staging_fully_enriched':0,'staging_evidence_verified':0})
     today=dt.datetime.now(PKT).date()
-    daily={(today-dt.timedelta(days=i)).isoformat():Counter({'discovered':0,'qualified':0,'contact_qualified':0,'fully_enriched':0,'contact_ready':0}) for i in range(days)}
+    daily={(today-dt.timedelta(days=i)).isoformat():Counter({'discovered':0,'qualified':0,'contact_qualified':0,'agency_qualified':0,'fully_enriched':0,'contact_ready':0}) for i in range(days)}
     by_source=defaultdict(Counter)
     cols=(Lead.id,Lead.created_at,Lead.category,Lead.country,Lead.city,Lead.address,Lead.source,Lead.research_status,Lead.qualification_status,Lead.research_checks,Lead.decision_maker_name,Lead.decision_maker_title,Lead.decision_maker_email,Lead.decision_maker_phone,Lead.email,Lead.phone,Lead.website,Lead.business_name)
     for row in db.query(*cols).yield_per(500):
         checks=parse(row.research_checks);view=classify(row,checks)
         tier=view['tier'];full=tier=='fully_enriched';qualified=tier=='qualified'
-        verified=view['evidence_verified'];verified_full=view['full_evidence_verified']
+        agency=view.get('agency_qualified',False);verified=view['evidence_verified'];verified_full=view['full_evidence_verified']
         if master_mode and row.source!=MASTER_SOURCE:
-            total['staging']+=1;total['staging_qualified']+=int(qualified);total['staging_fully_enriched']+=int(full);total['staging_evidence_verified']+=int(verified)
+            total['staging']+=1;total['staging_qualified']+=int(qualified);total['staging_agency_qualified']+=int(agency);total['staging_fully_enriched']+=int(full);total['staging_evidence_verified']+=int(verified)
             adapter=checks.get('source_adapter')
             if adapter in SOURCES:
                 by_source[adapter]['saved']+=1;by_source[adapter]['contact_qualified']+=int(verified);by_source[adapter]['fully_enriched']+=int(verified_full)
             continue
-        total['discovered']+=1;total[tier]+=1
+        total['discovered']+=1;total[tier]+=1;total['agency_qualified']+=int(agency)
         total['contact_qualified']+=int(verified);total['verified_contact']+=int(verified);total['verified_full']+=int(verified_full)
-        total['saved_data_only']+=int((qualified or full) and not verified)
+        total['saved_data_only']+=int((qualified or full) and not verified and not agency)
         total['duplicate']+=int(bool(checks.get('duplicate')));total['blocked']+=int(row.research_status=='blocked')
         total['tracker_imported']+=int(row.source=='google_sheet_import');total['other_sources']+=int(row.source!='google_sheet_import')
         uk=(row.country or '').strip().lower() in UK;total['uk_records']+=int(uk);total['outside_uk']+=int(not uk)
@@ -55,7 +55,7 @@ def counts(db,days):
             stamp=(row.created_at.replace(tzinfo=dt.timezone.utc) if row.created_at.tzinfo is None else row.created_at).astimezone(PKT).date().isoformat()
             if stamp in daily:
                 daily[stamp]['discovered']+=1;daily[stamp]['fully_enriched']+=int(full);daily[stamp]['qualified']+=int(qualified)
-                daily[stamp]['contact_ready']+=int(qualified or full);daily[stamp]['contact_qualified']+=int(verified)
+                daily[stamp]['agency_qualified']+=int(agency);daily[stamp]['contact_ready']+=int((qualified and not agency) or full);daily[stamp]['contact_qualified']+=int(verified)
         adapter=checks.get('source_adapter')
         if adapter in SOURCES:
             by_source[adapter]['saved']+=1;by_source[adapter]['contact_qualified']+=int(verified);by_source[adapter]['fully_enriched']+=int(verified_full)

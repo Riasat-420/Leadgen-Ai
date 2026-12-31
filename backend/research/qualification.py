@@ -7,7 +7,7 @@ from research.niche_profiles import get_profile
 QUALIFICATION_VERSION = 5
 
 UK = {"uk","gb","united kingdom","england","scotland","wales","northern ireland"}
-ROLE = re.compile(r"\b(?:owner|founder|director|manager|chief|ceo|president|partner|principal|broker|head of)\b", re.I)
+ROLE = re.compile(r"\b(?:owner|proprietor|founder|director|manager|chief|ceo|president|partner|principal|broker|head of)\b", re.I)
 ROLE_MAIL = re.compile(r"^(?:info|hello|contact|sales|enquiries|inquiries|office|admin|support|reception|team|customerservice|lettings|accounts|marketing|jobs|careers|help|bookings|general|service)(?:[._+-].*)?$", re.I)
 EMAIL = re.compile(r"^[A-Z0-9.!#$%&'*+/=?^_\x60{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}$", re.I)
 NICHES = {

@@ -62,7 +62,7 @@
   <div class="ws-hero"><div><div class="ws-eyebrow" id="brand-eyebrow">NSOL BPO / LEAD RESEARCH</div><h1 id="ws-greeting">Welcome, Dev Riasat.</h1><p>Here is your lead discovery and qualification overview.</p></div><div class="ws-actions"><select id="ws-days" class="filter-select" onchange="loadDashboard()" aria-label="Dashboard date range"><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select><button class="btn btn-primary" onclick="showView('scraper')"><i data-lucide="plus"></i> New research batch</button></div></div>
   <div class="ws-kpis">
     <article class="ws-card ws-kpi"><div class="ws-kpi-head">Master tracker leads <span class="ws-kpi-icon"><i data-lucide="scan-search"></i></span></div><strong id="ws-discovered">—</strong><p>Synced UK tracker records</p></article>
-    <article class="ws-card ws-kpi"><div class="ws-kpi-head">Qualified <span class="ws-kpi-icon"><i data-lucide="badge-check"></i></span></div><strong id="ws-contact">—</strong><p>Named decision maker + work phone</p></article>
+    <article class="ws-card ws-kpi"><div class="ws-kpi-head">Qualified <span class="ws-kpi-icon"><i data-lucide="badge-check"></i></span></div><strong id="ws-contact">—</strong><p>Includes <span id="ws-agency">-</span> agency-qualified; direct contact may be missing</p></article>
     <article class="ws-card ws-kpi"><div class="ws-kpi-head">Fully enriched <span class="ws-kpi-icon"><i data-lucide="shield-check"></i></span></div><strong id="ws-full">—</strong><p>Separate business and decision-maker details</p></article>
     <article class="ws-card ws-kpi"><div class="ws-kpi-head">Needs review <span class="ws-kpi-icon"><i data-lucide="circle-alert"></i></span></div><strong id="ws-review">—</strong><p>Missing or ambiguous contact details</p></article>
   </div>
@@ -134,7 +134,7 @@
       <select class="filter-select" id="filter-qualification" onchange="loadLeads(1)">
         <option value="">All Qualification States</option>
         <option value="needs_review">Needs Review</option>
-        <option value="qualified">Qualified</option>
+        <option value="qualified">Qualified (incl. agency)</option><option value="agency_qualified">Agency-qualified</option>
         <option value="fully_enriched">Fully Enriched</option>
         <option value="rejected">Rejected</option>
       </select>
@@ -201,7 +201,7 @@
     </div>
 
     <section id="leads-qualification-panel" class="leads-tab-panel" hidden>
-      <div class="qualification-heading"><div><span class="workspace-eyebrow">REVIEW WORKSPACE</span><h2>Qualification queue</h2><p>Check the public evidence and contact details before qualifying each lead.</p></div><div class="qualification-toolbar"><select class="filter-select" id="qualification-tier-filter" aria-label="Qualification tier" onchange="loadQualificationQueue(1)"><option value="needs_review">Needs review</option><option value="qualified">Qualified</option><option value="fully_enriched">Fully Enriched</option><option value="rejected">Rejected</option></select><select class="filter-select" id="qualification-job-filter" onchange="loadQualificationQueue(1)"><option value="">All batches</option></select><button class="btn btn-sm" onclick="loadQualificationQueue(1)"><i data-lucide="refresh-cw"></i> Refresh</button>
+      <div class="qualification-heading"><div><span class="workspace-eyebrow">REVIEW WORKSPACE</span><h2>Qualification queue</h2><p>Check the public evidence and contact details before qualifying each lead.</p></div><div class="qualification-toolbar"><select class="filter-select" id="qualification-tier-filter" aria-label="Qualification tier" onchange="loadQualificationQueue(1)"><option value="needs_review">Needs review</option><option value="qualified">Qualified (incl. agency)</option><option value="agency_qualified">Agency-qualified</option><option value="fully_enriched">Fully Enriched</option><option value="rejected">Rejected</option></select><select class="filter-select" id="qualification-job-filter" onchange="loadQualificationQueue(1)"><option value="">All batches</option></select><button class="btn btn-sm" onclick="loadQualificationQueue(1)"><i data-lucide="refresh-cw"></i> Refresh</button>
         <button class="btn btn-primary btn-sm" onclick="qualifyExistingQueue()"><i data-lucide="sparkles"></i> Qualify next 100 (Free)</button></div></div>
       <div class="qualification-job-status" id="qualification-job-status" role="status" aria-live="polite" hidden></div>
       <div class="qualification-target-fields" style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0 16px">
@@ -280,11 +280,12 @@
           <div class="discover-source-grid" aria-label="Discovery sources">
             <button type="button" class="discover-source" data-source="auto" aria-pressed="true"><i data-lucide="sparkles"></i><span><strong>Auto / free-first</strong><small>Approved adapters or local research</small></span></button>
             <button type="button" class="discover-source" data-source="contact_first" aria-pressed="false"><i data-lucide="contact-round"></i><span><strong>Professional directories</strong><small>Contact-first sources</small></span></button>
+            <button type="button" class="discover-source" data-source="hybrid" aria-pressed="false"><i data-lucide="workflow"></i><span><strong>Hybrid pilot (free)</strong><small>Parallel actors · max 100 leads</small></span></button>
             <button type="button" class="discover-source" data-source="local" aria-pressed="false"><i data-lucide="globe"></i><span><strong>Local discovery</strong><small>Maps and company websites</small></span></button>
             <button type="button" class="discover-source" data-source="nhs_ods" aria-pressed="false"><i data-lucide="hospital"></i><span><strong>NHS directory</strong><small>UK dental / GP research</small></span></button>
             <button type="button" class="discover-source" data-source="apify" aria-pressed="false"><i data-lucide="coins"></i><span><strong>Apify (paid)</strong><small>Explicit spending cap required</small></span></button>
           </div>
-          <select id="maps-provider" class="form-input" hidden aria-label="Discovery source"><option value="auto" selected>Auto (local first, no Apify credits)</option><option value="apify">Apify (uses account credits)</option><option value="local">Local Playwright + built-in website crawler</option><option value="contact_first">V6 contact-first official directories (free)</option><option value="nhs_ods">NHS directory - fast UK dental / GP research</option></select>
+          <select id="maps-provider" class="form-input" hidden aria-label="Discovery source"><option value="auto" selected>Auto (local first, no Apify credits)</option><option value="apify">Apify (uses account credits)</option><option value="local">Local Playwright + built-in website crawler</option><option value="contact_first">V6 contact-first official directories (free)</option><option value="hybrid">Hybrid V7.2 pilot (free)</option><option value="nhs_ods">NHS directory - fast UK dental / GP research</option></select>
           <div id="ws-paid-cap-field" hidden class="ws-paid-cap"><label class="form-label" for="ws-paid-cap">Maximum approved spend (USD)</label><input id="ws-paid-cap" type="number" min="0.01" step="0.01" class="form-input" placeholder="Enter explicit budget cap"><small>No paid job runs without a positive cap and your confirmation.</small></div>
           <details class="discover-advanced"><summary><i data-lucide="database"></i> Master tracker duplicate exclusions <span id="discover-tracker-short">Checking snapshot...</span></summary>
             <div class="form-group"><label class="form-label" for="tracker-exclusions">Update tracker snapshot (optional)</label><input id="tracker-exclusions" type="file" accept=".xlsx,.csv" class="form-input" onchange="uploadTrackerExclusions(this)" /><small>Only hashed identity keys are stored. Your online tracker is not changed.</small><div id="tracker-exclusions-status" aria-live="polite"></div><small id="niche-tracker-snapshot"></small><div id="v5-niche-metrics" hidden></div><button class="btn btn-sm" onclick="showView('niche-profiles')">View qualification coverage by niche</button></div>
@@ -978,12 +979,12 @@
 
 <script src="js/api.js?v=20261228-1"></script>
 <script src="js/app.js?v=20261230-v6c"></script>
-<script src="js/leads.js?v=20261230-v7"></script>
+<script src="js/leads.js?v=20261230-v71"></script>
 <script src="js/scraper.js?v=20261230-layout3"></script>
 <script src="js/outreach.js?v=20261217-2"></script>
 <script src="js/settings.js?v=20261228-1"></script>
 <script src="js/inbox.js?v=20261217-2"></script>
-<script src="js/workspace.js?v=20261230-master"></script>
+<script src="js/workspace.js?v=20261230-v71"></script>
 <script src="js/branding.js?v=20261230-v1"></script>
 <!-- Initialize Lucide icons after all content is loaded -->
 <script>if(window.lucide) lucide.createIcons();</script>

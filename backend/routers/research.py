@@ -44,7 +44,7 @@ def niche_metrics(db: Session=Depends(get_db)):
             counts['staging']+=1
             continue
         counts['saved']+=1
-        tier=classify(row)['tier'];counts['dashboard_'+tier]+=1
+        view=classify(row);tier=view['tier'];counts['dashboard_'+tier]+=1;counts['dashboard_agency_qualified']+=int(view.get('agency_qualified',False))
         counts['completed']+=int(row.research_status=='completed')
         counts['qualified_v5']+=int(row.qualification_status=='qualified' and row.research_status=='completed' and '"version": 5' in (row.research_checks or ''))
         try:checks=json.loads(row.research_checks or '{}')
@@ -209,6 +209,7 @@ def _execute_existing(run_id,ids,target):
                 run["improved"]+=bool(added)
                 run["fields_added"]+=len(added)
                 run["new_verified_fields"]+=result.get("verified",0)
+                run["reused_evidence_fields"]+=result.get("reused",0)
                 run["retryable"]+=bool(result.get("retryable"))
                 run["promoted"]+=result.get("before_tier")=="needs_review" and result.get("after_tier") in ("qualified","fully_enriched")
                 for field in added:run["field_counts"][field]=run["field_counts"].get(field,0)+1
@@ -244,7 +245,7 @@ def qualify_existing(req: ExistingQualificationRequest, background_tasks: Backgr
         cutoff=datetime.utcnow()-timedelta(minutes=20)
         def eligible(x):
             c=parse_checks(x)
-            return c.get("existing_qualification_revision")!=7 or (c.get("retryable_provider_failure") and (not x.research_completed_at or x.research_completed_at<cutoff))
+            return c.get("existing_qualification_revision") not in (7,71) or (c.get("retryable_provider_failure") and (not x.research_completed_at or x.research_completed_at<cutoff))
         rows=[x for x in rows if eligible(x) and x.research_status!="researching" and classify(x)["tier"]!="fully_enriched"]
         rows.sort(key=lambda x:(classify(x)["tier"]!="needs_review",prioritized(x)))
     ids=[x.id for x in rows[:req.limit]]
@@ -256,7 +257,7 @@ def qualify_existing(req: ExistingQualificationRequest, background_tasks: Backgr
         for key in list(_existing_runs)[:-10]:
             if _existing_runs[key]["status"]!="running": del _existing_runs[key]
         run_id=uuid4().hex
-        _existing_runs[run_id]={"run_id":run_id,"status":"running","total":len(ids),"processed":0,"qualified":0,"contact_qualified":0,"review":0,"failed":0,"missing":0,"improved":0,"fields_added":0,"new_verified_fields":0,"retryable":0,"promoted":0,"provider_review":0,"field_counts":{},"paid":False,"revision":7}
+        _existing_runs[run_id]={"run_id":run_id,"status":"running","total":len(ids),"processed":0,"qualified":0,"contact_qualified":0,"review":0,"failed":0,"missing":0,"improved":0,"fields_added":0,"new_verified_fields":0,"reused_evidence_fields":0,"retryable":0,"promoted":0,"provider_review":0,"field_counts":{},"paid":False,"revision":71}
     background_tasks.add_task(_execute_existing,run_id,ids,target)
     return dict(_existing_runs[run_id])
 
@@ -265,3 +266,8 @@ def existing_qualification_status(run_id: str):
     with _existing_lock:
         if run_id not in _existing_runs: raise HTTPException(404,"Run not found; refresh saved lead status.")
         return dict(_existing_runs[run_id])
+
+@router.get("/evidence/status")
+def evidence_status(db: Session=Depends(get_db)):
+    from research.evidence_ledger import metrics
+    return metrics(db)

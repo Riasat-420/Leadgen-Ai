@@ -57,9 +57,9 @@ def qualified_discovery_reason(data, country, domains, numbers):
         return "duplicate"
     return ""
 
-async def crawl_website(url):
+async def crawl_website(url, *, max_pages=5):
     """Compatibility hook plus provider-aware website crawler."""
-    return await crawl_with_fallback(url)
+    return await crawl_with_fallback(url,max_pages=max_pages)
 
 async def _job_allows_work(db, job_id: int) -> bool:
     """Cooperatively pause or stop a running scrape job."""
@@ -159,7 +159,8 @@ async def _extract_business_details(page: Page, city: str, category: str, countr
         # ── Email (from website crawl) ──────────────────────
         return {
             "business_name": name,
-            "category": detected_category,
+            "category": category,
+            "research_checks": json.dumps({"discovery_category":detected_category}),
             "phone": normalise_phone(phone, country) or None,
             "email": None,
             "website": website or None,

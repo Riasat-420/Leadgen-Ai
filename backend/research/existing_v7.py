@@ -18,10 +18,13 @@ from research.company_registry import lookup_registry
 from scrapers.site_crawler import parse_page, contact_link_priority
 from scrapers.providers import duckduckgo_search, firecrawl_scrape, FIRECRAWL_LOCAL
 from scrapers.estate_agents import clean_url
+from research import evidence_ledger as ledger
+from research.specialist_adapters import HEALTH,ESTATE,OTHER_DIRECTORY,professional_card,estate_refresh
 
 FIELDS={'business_email':'email','business_phone':'phone','decision_maker_name':'decision_maker_name','decision_maker_title':'decision_maker_title','decision_maker_email':'decision_maker_email','decision_maker_phone':'decision_maker_phone'}
 SAVED=tuple(FIELDS.values())+('website','linkedin_profile')
 DIRECTORY_HOSTS={'thepracticerooms.co.uk','citytherapyrooms.co.uk','cardifftherapyrooms.co.uk','baytherapycentre.co.uk','re-vision.org.uk','psychologytoday.com','counselling-directory.org.uk','bacp.co.uk','exp.uk.com','expuk.com','thelettingexperts.co.uk','hortons.co','theavenue.co.uk','kwuk.com','propertymark.co.uk','ricsfirms.com','therequirementlist.com','cqc.org.uk','nhs.uk'}
+DIRECTORY_HOSTS.update(HEALTH|set(ESTATE)|OTHER_DIRECTORY)
 SOCIAL={'linkedin.com','uk.linkedin.com','facebook.com','instagram.com'}
 BLOCKED_PURPOSE=re.compile(r'\b(?:emergency|urgent|crisis|safeguarding|complaints?|privacy officer|data protection|referral only|out of hours)\b',re.I)
 THERAPY=re.compile(r'\b(?:psychotherap(?:y|ist)|counsell(?:ing|or)|clinical psychology|psychologist|therapy practice|therapist)\b',re.I)
@@ -35,7 +38,7 @@ def _normalized(field,v):
     return norm(v)
 def missing(lead,checks=None):
     checks=checks if checks is not None else parse_checks(lead);ev=checks.get('contact_evidence',{})
-    return [k for k,f in FIELDS.items() if not _g(lead,f) or not isinstance(ev.get(k),dict) or not valid_source(ev[k].get('source_url')) or _normalized(k,ev[k].get('value'))!=_normalized(k,_g(lead,f))]
+    return [k for k,f in FIELDS.items() if not _g(lead,f) or not isinstance(ev.get(k),dict) or not valid_source(ev[k].get('source_url')) or not ledger.fresh(ev[k].get('checked_at')) or _normalized(k,ev[k].get('value'))!=_normalized(k,_g(lead,f))]
 def identity(lead,text,profile=False):
     name=_g(lead,'decision_maker_name'); company=_g(lead,'business_name')
     return company_match(company,text) or company_match(company.split(' - ')[0],text) or bool(profile and named(name) and company_match(name,text))
@@ -106,7 +109,8 @@ def _apply_page(lead,checks,p,official=False):
     url=p['url'];text=_page_text(p);profile=host(url) in DIRECTORY_HOSTS
     if not identity(lead,text,profile):return False
     checks['fit']['identity']=True
-    checks['fit']['niche']|=bool(niche_match(lead.category,text,lead.category) or get_profile(lead.category)['name']=='Healthcare' and THERAPY.search(text))
+    requested=checks.get('fit',{}).get('requested_category') or lead.category
+    checks['fit']['niche']|=bool(niche_match(requested,text,requested) or get_profile(requested)['name']=='Healthcare' and THERAPY.search(text))
     checks['fit']['geography']|=geo_match(lead.country or 'UK',lead.city or 'UK',lead.address,text)
     current=_g(lead,'decision_maker_name')
     people=[v for v in p.get('people',[]) if named(str(v.get('name') or '')) and ROLE.search(str(v.get('title') or ''))]
@@ -120,6 +124,11 @@ def _apply_page(lead,checks,p,official=False):
     # A single named profile card can establish exact existing direct routes,
     # even when the general parser fails to recognise a specialist's title.
     # Do not use a directory's footer, central reception or unrelated people.
+    specific=professional_card(p,lead) if profile else None
+    if specific:
+        for key,v in (('decision_maker_name',current),('decision_maker_email',specific['email']),('decision_maker_phone',specific['phone'])):
+            record(lead,checks,key,v,url,'specialist_named_professional_card',specific['excerpt'])
+        checks.setdefault('specialist_matches',[]).append({'source':url,'adapter':host(url)})
     if profile and current:
         soup=BeautifulSoup(p.get('html',''),'lxml')
         headings=soup.select('h1,h2')
@@ -186,19 +195,25 @@ def select_queries(lead,checks):
 
 async def enrich(lead,db,*,reader=read_page,searcher=free_search,target=None):
     started=time.monotonic();prior=parse_checks(lead);before={k:_g(lead,k) for k in SAVED}
+    requested=(target or {}).get('category') or prior.get('fit',{}).get('requested_category') or lead.category
     old_tier=classify(lead)['tier'];old_verified=set(k for k in FIELDS if k not in missing(lead,prior))
-    checks={'version':7,'existing_qualification_revision':7,'existing_qualification_checked':True,
+    checks={'version':7,'existing_qualification_revision':71,'existing_qualification_checked':True,
       'contact_evidence':{k:v for k,v in prior.get('contact_evidence',{}).items() if k in old_verified},
-      'conflicts':[],'fit':{'identity':False,'niche':False,'geography':False,'requested_category':lead.category,'requested_city':lead.city or 'UK','requested_country':lead.country or 'UK'},
+      'conflicts':[],'fit':{'identity':False,'niche':False,'geography':False,'requested_category':requested,'requested_city':lead.city or 'UK','requested_country':lead.country or 'UK'},
       'website':{'pages':0,'status':'no_website'},'search':[],'page_errors':[],'social_profiles':prior.get('social_profiles',{}),
       'hiring_signals':prior.get('hiring_signals',{}),'new_export_eligible':False}
     # Preserve earlier verified evidence and fit only when the saved identity has
     # not changed and was actually source-backed.
     if old_verified and all(prior.get('fit',{}).get(k) for k in ('identity','niche','geography')):
         for k in ('identity','niche','geography'):checks['fit'][k]=True
+        if get_profile(prior.get('fit',{}).get('requested_category') or lead.category)['name']!=get_profile(requested)['name']:checks['fit']['niche']=False
         checks['website']=prior.get('website',checks['website'])
         for key in ('source_adapter','source_record','independent_contact'):
             if prior.get(key):checks[key]=prior[key]
+    evidence_rows=ledger.saved(db,lead)
+    reused=ledger.reuse(db,lead,checks,evidence_rows)
+    checks['evidence_ledger']={'reused_fields':reused,'available_sources':len(ledger.seed_urls(evidence_rows))}
+    verified_before_live=set(FIELDS)-set(missing(lead,checks))
     visited=set();pages=[];current_url=_g(lead,'website');official_host=host(current_url) if host(current_url) not in DIRECTORY_HOSTS else ''
     async def read(u,official=False,candidate=False):
         if not valid_source(u) or u in visited or len(visited)>=5:return None
@@ -211,13 +226,33 @@ async def enrich(lead,db,*,reader=read_page,searcher=free_search,target=None):
                 # A candidate from search or linked microsite must establish
                 # its identity and UK niche independently, not borrow fit
                 # evidence from a different page.
-                niche_ok=niche_match(lead.category,text,lead.category) or (get_profile(lead.category)['name']=='Healthcare' and THERAPY.search(text))
+                niche_ok=niche_match(requested,text,requested) or (get_profile(requested)['name']=='Healthcare' and THERAPY.search(text))
                 if not identity(lead,text,True) or not niche_ok or not geo_match(lead.country or 'UK',lead.city or 'UK',lead.address,text):return None
             if _apply_page(lead,checks,p,official):
                 pages.append(p);return p
         except Exception as exc:checks['page_errors'].append({'url':u,'error':type(exc).__name__})
         return None
-    if current_url and valid_source(current_url):
+    if any(k.startswith('decision_maker_') for k in missing(lead,checks)) and get_profile(lead.category)['name']=='Real Estate' and evidence_rows:
+        try:
+            result=await asyncio.wait_for(estate_refresh(lead,evidence_rows),timeout=20)
+            if result:
+                kind,rec=result
+                for key in ('decision_maker_name','decision_maker_title','decision_maker_email','decision_maker_phone','business_email','business_phone'):
+                    rv=rec.get('name') if key=='decision_maker_name' else rec.get(key)
+                    record(lead,checks,key,rv,rec.get('role_source') if key=='decision_maker_title' else rec.get('source'),'specialist_estate_contact_card',rec.get('excerpt',''))
+                checks['specialist_matches']=[{'adapter':kind,'source':rec.get('source')}]
+                for k in ('identity','niche','geography'):checks['fit'][k]=True
+        except Exception as e:checks['specialist_error']=type(e).__name__
+    if missing(lead,checks):
+        seeds=ledger.seed_urls(evidence_rows)
+        for u in sorted(seeds,key=lambda u:host(u) in DIRECTORY_HOSTS)[:2]:
+            if u==current_url:continue
+            if host(u) in DIRECTORY_HOSTS:
+                if any(k.startswith('decision_maker_') for k in missing(lead,checks)):await read(u,False)
+            else:
+                candidate=await read(u,True,candidate=True)
+                if candidate:official_host=host(u);checks['practice_website']={'url':u,'source':u}
+    if current_url and valid_source(current_url) and missing(lead,checks):
         base=await read(current_url,bool(official_host))
         if base and official_host and missing(lead,checks):
             links=sorted({u for u in base.get('links',[]) if host(u)==official_host and u!=current_url},key=contact_link_priority)
@@ -265,10 +300,10 @@ async def enrich(lead,db,*,reader=read_page,searcher=free_search,target=None):
         except Exception as e:checks['company_registry']={'status':'unavailable','error':type(e).__name__}
     # Niche-specific directory lookup even when named fields exist but lack
     # evidence; only independently matched exact identity/website contact cards.
-    if official_host and any(k.startswith('decision_maker_') for k in missing(lead,checks)) and get_profile(lead.category).get('sources') and not all(x.get('errors') and not x.get('results') for x in checks['search']):
+    if official_host and any(k.startswith('decision_maker_') for k in missing(lead,checks)) and get_profile(requested).get('sources') and not all(x.get('errors') and not x.get('results') for x in checks['search']):
         try:
             verified={'name':_g(lead,'decision_maker_name'),'title':_g(lead,'decision_maker_title')} if all(k in checks['contact_evidence'] for k in ('decision_maker_name','decision_maker_title')) else None
-            d=await asyncio.wait_for(lookup_directory_contacts(lead,lead.category,query_adapter(searcher),max_pages=2,verified_person=verified),timeout=24)
+            d=await asyncio.wait_for(lookup_directory_contacts(lead,requested,query_adapter(searcher),max_pages=2,verified_person=verified),timeout=24)
             checks['directory_research']={'status':d['status'],'pages_checked':d['pages_checked'],'errors':d['errors']}
             for m in d['matches']:
                 for pe in m['people']:
@@ -276,7 +311,7 @@ async def enrich(lead,db,*,reader=read_page,searcher=free_search,target=None):
                     for k,v in [('decision_maker_name',pe.get('name')),('decision_maker_title',pe.get('title')),('decision_maker_email',pe.get('email')),('decision_maker_phone',pe.get('work_phone'))]:
                         record(lead,checks,k,v,pe['source'],'matched_public_directory_card')
         except Exception as e:checks['directory_research']={'status':'unavailable','error':type(e).__name__}
-    checks['website']={'pages':max(len(pages),checks['website'].get('pages',0)),'status':'completed' if pages else checks['website'].get('status','unavailable'),'provider':'v7_public_pages'}
+    checks['website']={**checks['website'],'pages':max(len(pages),checks['website'].get('pages',0)),'live_pages':len(pages),'status':'completed' if pages else checks['website'].get('status','unavailable'),'provider':'v7_public_pages' if pages else checks['website'].get('provider','evidence_ledger')}
     # Do not introduce another person's already saved direct route.
     from database import Lead
     for key in ('decision_maker_email','decision_maker_phone'):
@@ -299,15 +334,20 @@ async def enrich(lead,db,*,reader=read_page,searcher=free_search,target=None):
     assert all(not before[k] or _g(lead,k)==before[k] for k in SAVED)
     new_verified=set(checks['contact_evidence'])-old_verified
     checks['field_changes']=changes;checks['field_history']=(prior.get('field_history',[])+changes)[-100:]
-    retry=bool(checks['page_errors'] or any(x['errors'] for x in checks['search'])) and lead.qualification_status!='qualified'
+    retry=bool(checks['page_errors'] or any(x['errors'] and not x['results'] for x in checks['search'])) and lead.qualification_status!='qualified'
     checks['retryable_provider_failure']=retry
-    checks['run_metrics']={'revision':7,'elapsed_seconds':round(time.monotonic()-started,2),'paid':False,'fields_added':[x['field'] for x in changes],'new_verified_fields':sorted(new_verified),'before_tier':old_tier,'after_tier':classify(lead,checks)['tier']}
+    # Keep historical agency audit available, but revalidate against current fit/evidence.
+    if isinstance(prior.get('agency_quality'),dict):checks['agency_quality']=prior['agency_quality']
+    checks['run_metrics']={'revision':71,'elapsed_seconds':round(time.monotonic()-started,2),'paid':False,'fields_added':[x['field'] for x in changes],'new_verified_fields':sorted(new_verified),'before_tier':old_tier,'after_tier':classify(lead,checks)['tier']}
     try:src=json.loads(lead.research_sources or '[]')
     except Exception:src=[]
     lead.research_sources=json.dumps(list(dict.fromkeys([*src,*[x['source_url'] for x in checks['contact_evidence'].values()],*[p['url'] for p in pages]])),ensure_ascii=False)
+    checks['evidence_ledger']['persisted_live_evidence']=ledger.save_live(db,lead,checks)
+    checks['run_metrics']['reused_evidence_fields']=len(reused)
+    checks['run_metrics']['new_live_verified_fields']=sorted(set(checks['contact_evidence'])-verified_before_live)
     lead.research_checks=json.dumps(checks,ensure_ascii=False)
     db.commit()
-    return {'outcome':'qualified' if lead.qualification_status=='qualified' else 'contact_qualified' if lead.qualification_status=='contact_qualified' else 'review','fields_added':checks['run_metrics']['fields_added'],'verified':len(new_verified),'retryable':retry,'before_tier':old_tier,'after_tier':checks['run_metrics']['after_tier']}
+    return {'outcome':'qualified' if lead.qualification_status=='qualified' else 'contact_qualified' if lead.qualification_status=='contact_qualified' else 'review','fields_added':checks['run_metrics']['fields_added'],'verified':len(set(checks['contact_evidence'])-verified_before_live),'reused':len(reused),'retryable':retry,'before_tier':old_tier,'after_tier':checks['run_metrics']['after_tier']}
 
 def query_adapter(searcher):
     async def call(q,n):return await cached_search(searcher,q,n)

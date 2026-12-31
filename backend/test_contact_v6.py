@@ -24,6 +24,26 @@ class V6Tests(unittest.TestCase):
     def test_no_cross_card_attribution(self):
         self.assertFalse(parse_exp(EXP.replace('T: 07700 900123','T:')+'<footer>07700900123</footer>','https://exp.uk.com/agents/results/','j',True))
         self.assertIsNone(parse_tle(TLE.replace('runs an independent lettings business','works in support'),'https://www.thelettingexperts.co.uk/agents/jane-sample'))
+    def test_kw_rejects_mismatched_family_member_email(self):
+        bad=KW.replace('Jane Sample','George Wragg').replace(
+            'jane.sample@kwuk.com','sue.wragg@kwuk.com').replace(
+            'Call</a>','Call</a><a href="https://suewragg.co.uk">Visit my website</a>')
+        self.assertIsNone(parse_kw(bad,'https://kwuk.com/agent/george-wragg'))
+        self.assertIsNotNone(parse_kw(bad.replace('sue.wragg@','george.wragg@').replace(
+            'suewragg.co.uk','georgewragg.co.uk'),'https://kwuk.com/agent/george-wragg'))
+        self.assertIsNotNone(parse_kw(bad.replace('sue.wragg@','gwragg@').replace(
+            'suewragg.co.uk','georgewragg.co.uk'),'https://kwuk.com/agent/george-wragg'))
+    def test_persisted_kw_misattribution_requires_review(self):
+        r=parse_kw(KW.replace('Jane Sample','George Wragg').replace(
+            'jane.sample@','george.wragg@'),'https://kwuk.com/agent/george-wragg')
+        self.assertIsNotNone(r)
+        # Simulate legacy evidence that asserted the wrong family member's route.
+        r['decision_maker_email']='sue.wragg@kwuk.com'
+        l=lead_for(r);checks=build_checks(r,'Real Estate','UK','UK')
+        result=contact_assess(l,checks)
+        self.assertEqual(result['status'],'needs_review')
+        self.assertFalse(result['full'])
+        self.assertIn('Named email does not match decision-maker identity',result['reasons'])
     def test_contact_vs_full(self):
         r=example();l=lead_for(r);checks=build_checks(r,'Real Estate','UK','UK')
         self.assertEqual(contact_assess(l,checks)['status'],'contact_qualified')
@@ -42,7 +62,7 @@ class V6Tests(unittest.TestCase):
         keys,count=tracker_exclusions([['Company Name','Company Website','Decision-maker Name','Decision-maker Email','Decision-maker Phone'],['Jane Estate','https://exp.uk.com','Jane Sample','jane.sample@expuk.com','07700900123']])
         self.assertTrue(keys&a);self.assertFalse(keys&c)
     def test_profile_registry(self):
-        self.assertEqual(set(sources_for('Real Estate')),{'exp','kw','hortons','tle','avenue'})
+        self.assertEqual(set(sources_for('Real Estate')),{'exp','kw','hortons','tle','avenue','nested'})
         self.assertEqual(sources_for('Roofing'),[])
     def test_fail_on_ambiguous_or_non_uk(self):
         self.assertIsNone(record('exp','Jane & John','York','jane@expuk.com','07700900123','https://exp.uk.com/agents/results/','test',role='Independent owner'))

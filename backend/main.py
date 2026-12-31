@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from database import create_tables
+from research import evidence_ledger
 from migrate import run_migrations
 from outreach.email_sender import start_scheduler, stop_scheduler
 from config import ENABLE_OUTREACH
@@ -51,7 +52,7 @@ app.include_router(verification_router.router)
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "service": "LeadGen AI", "runtime_version": "targeted-existing-enrichment-v7-2026-12-30"}
+    return {"status": "ok", "service": "LeadGen AI", "runtime_version": "contact-directed-v7.2-2026-12-31"}
 
 # ── Static Frontend ────────────────────────────────────────
 FRONTEND_DIR = os.path.join(os.path.dirname(__file__), "..", "frontend")

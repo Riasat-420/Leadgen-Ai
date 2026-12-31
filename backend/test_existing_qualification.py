@@ -40,7 +40,7 @@ class ExistingQualificationTests(unittest.TestCase):
                 state=client.get('/api/research/qualify-existing/'+r.json()['run_id']).json()
                 self.assertEqual(state['processed'],3)
                 self.assertEqual(state['review'],3)
-                self.assertFalse(state['paid']);self.assertEqual(state['revision'],7)
+                self.assertFalse(state['paid']);self.assertEqual(state['revision'],71)
                 self.assertEqual(set(seen),expected)
         finally: eng.dispose()
 

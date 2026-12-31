@@ -55,3 +55,39 @@ class DashboardQualityTests(unittest.TestCase):
    x=response.json();self.assertEqual(x['total'],totals[tier]);self.assertEqual(x['leads'][0]['dashboard_quality']['tier'],tier)
   # Original strict filters continue to exclude unverified rows.
   self.assertEqual(client.get('/api/leads',params={'qualification_status':'qualified','research_status':'any'}).json()['total'],0)
+
+
+class AgencyQualityTests(unittest.TestCase):
+ def setup_case(self):
+  d=sample(decision_maker_phone='',email='info@example.com',research_status='completed')
+  source='https://example.com/about'
+  keys={'decision_maker_name':'Jane Smith','decision_maker_title':'Director','business_email':'info@example.com'}
+  checks={'fit':{'identity':True,'niche':True,'geography':True},'contact_evidence':{k:{'value':v,'source_url':source} for k,v in keys.items()},'agency_quality':{'version':1,'status':'verified','subtype':'agency_qualified','direct_contact_status':'attempted_unavailable','audited_at':'2026-12-31T00:00:00Z','business_source':source,'identity_source':source,'route_source':source,'decision_maker_name':'Jane Smith','decision_maker_title':'Director','country':'UK','route_type':'business_email','route_value':'info@example.com'}}
+  return d,checks
+ def test_agency_only_and_no_false_promotions(self):
+  d,c=self.setup_case()
+  q=classify(SimpleNamespace(**d),c)
+  self.assertEqual(q['subtype'],'agency_qualified')
+  self.assertEqual(q['tier'],'qualified')
+  self.assertFalse(q['evidence_verified'])
+  for k,v in [('decision_maker_name',''),('decision_maker_title',''),('country','Australia'),('email','')]:
+   invalid=dict(d);invalid[k]=v
+   self.assertEqual(classify(SimpleNamespace(**invalid),c)['tier'],'needs_review')
+  for k,v in [('duplicate',True),('contact_evidence',{}),('fit',{}),('agency_quality',{})]:
+   invalid=dict(c);invalid[k]=v
+   self.assertEqual(classify(SimpleNamespace(**d),invalid)['tier'],'needs_review')
+ def test_agency_api_and_strict_separation(self):
+  d,checks=self.setup_case();d['research_checks']=json.dumps(checks)
+  engine=create_engine('sqlite://',poolclass=StaticPool,connect_args={'check_same_thread':False});Base.metadata.create_all(engine);sessions=sessionmaker(bind=engine)
+  self.addCleanup(engine.dispose)
+  with sessions() as db:db.add(Lead(**d));db.commit()
+  app=FastAPI();app.include_router(leads.router);app.include_router(workspace_v6.router)
+  def sess():
+   with sessions() as db:yield db
+  app.dependency_overrides[get_db]=sess;client=TestClient(app)
+  with patch.object(workspace_v6,'health',return_value={}):
+   totals=client.get('/api/research/v6/overview').json()['totals']
+  self.assertEqual(totals['agency_qualified'],1);self.assertEqual(totals['qualified'],1);self.assertEqual(totals['verified_contact'],0)
+  self.assertEqual(client.get('/api/leads',params={'dashboard_tier':'agency_qualified','research_status':'any'}).json()['total'],1)
+  self.assertEqual(client.get('/api/leads',params={'dashboard_tier':'qualified','research_status':'any'}).json()['total'],1)
+  self.assertEqual(client.get('/api/leads',params={'qualification_status':'qualified','research_status':'any'}).json()['total'],0)

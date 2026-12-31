@@ -150,8 +150,9 @@ async function startScrape() {
   try {
     const provider = document.getElementById('maps-provider').value;
     const mode = document.getElementById('maps-mode')?.value || 'qualified';
-    if(mode==='contact_qualified' && !['auto','contact_first'].includes(provider))throw new Error('Choose V6 contact-first or Auto for contact-qualified mode');
+    if(mode==='contact_qualified' && !['auto','contact_first','hybrid'].includes(provider))throw new Error('Choose V6 contact-first or Auto for contact-qualified mode');
     if (maxResults < 1 || maxResults > 200) throw new Error('Choose 1 to 200 results');
+    if(provider==='hybrid'&&maxResults>100)throw new Error('Hybrid pilot supports up to 100 leads.');
     if (provider === 'apify' && maxResults > 100) throw new Error('Apify supports up to 100 results per run');
     const max_charge_usd=provider==='apify'?Number(document.getElementById('ws-paid-cap')?.value):undefined;
     if(provider==='apify'&&(!Number.isFinite(max_charge_usd)||max_charge_usd<=0))throw new Error('Enter a positive maximum USD spend for Apify.');
@@ -371,7 +372,7 @@ async function uploadTrackerExclusions(input) {
 
 // Discover Leads view: real controls and live summary, without altering the research engine.
 let discoverProfile=null,discoverTracker=null;
-const discoverSourceNames={auto:'Auto / free-first',contact_first:'Professional directories',local:'Local maps + company sites',nhs_ods:'NHS directory (UK dental / GP)',apify:'Apify / paid'};
+const discoverSourceNames={hybrid:'Hybrid pilot / free',auto:'Auto / free-first',contact_first:'Professional directories',local:'Local maps + company sites',nhs_ods:'NHS directory (UK dental / GP)',apify:'Apify / paid'};
 function discoverValue(id){return document.getElementById(id)?.value?.trim()||''}
 function discoverText(id,value){const e=document.getElementById(id);if(e)e.textContent=value}
 function setupDiscoverView(){
@@ -398,8 +399,8 @@ function updateDiscoverSummary(){
  const provider=discoverValue('maps-provider')||'auto',modeEl=document.getElementById('maps-mode');if(!modeEl)return;
  const category=discoverValue('scrape-category'),keywords=discoverValue('scrape-keywords'),city=discoverValue('scrape-city'),country=discoverValue('scrape-country');
  const matches=discoverProfile&&(discoverProfile.name.toLowerCase()===category.toLowerCase()||(discoverProfile.aliases||[]).some(a=>a.toLowerCase()===category.toLowerCase()));
- const supported=!!(matches&&discoverProfile.enabled!==false&&(discoverProfile.contact_adapters||[]).some(a=>['exp','tle','hortons','avenue','kw'].includes(a)));
- const sourceAllows=['auto','contact_first'].includes(provider),fallbackAllowed=supported&&sourceAllows;
+ const supported=!!(matches&&discoverProfile.enabled!==false&&(discoverProfile.contact_adapters||[]).some(a=>['exp','tle','hortons','avenue','kw','nested'].includes(a)));
+ const sourceAllows=['auto','contact_first','hybrid'].includes(provider),hybridSupported=provider==='hybrid'&&(category.toLowerCase().includes('real estate')||(category.toLowerCase().includes('ecommerce')&&/fashion|clothing|apparel|footwear|menswear|womenswear/i.test(keywords))),fallbackAllowed=(supported&&sourceAllows)||hybridSupported;
  const fallback=document.querySelector('input[name="discover-mode"][value="contact_qualified"]');
  if(fallback)fallback.disabled=!fallbackAllowed;
  if(modeEl.value==='contact_qualified'&&!fallbackAllowed)modeEl.value='qualified';

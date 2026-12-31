@@ -55,7 +55,7 @@ async def fetch_public_source(url,source):
                     content=bytearray()
                     async for chunk in r.aiter_bytes():
                         content.extend(chunk)
-                        if len(content)>1_500_000:raise ValueError('Directory page exceeds byte limit')
+                        if len(content)>min(3_000_000,max(1_500_000,int(source.get('max_bytes',1_500_000)))):raise ValueError('Directory page exceeds byte limit')
                     return {'url':str(r.url),'html':bytes(content).decode(r.encoding or 'utf-8','replace')}
             raise ValueError('Too many redirects')
         return await CACHE.get('directory',url,read,successful=lambda v:bool(v.get('html')),ttl=900)

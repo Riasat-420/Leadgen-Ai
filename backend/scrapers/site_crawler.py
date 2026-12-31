@@ -4,7 +4,8 @@ import ipaddress
 import json
 import re
 import socket
-from urllib.parse import urljoin, urlsplit, urldefrag
+from urllib.parse import urljoin, urlsplit, urldefrag, urlunsplit, parse_qsl, urlencode
+from urllib.robotparser import RobotFileParser
 
 import httpx
 from bs4 import BeautifulSoup
@@ -14,6 +15,37 @@ from research.qualification import phone as verified_phone, email as verified_em
 
 CONTACT = re.compile(r'contact|about|team|people|leadership|staff|management|career|job|vacanc|hiring|get.in.touch|work.with.us|work.with|tender|partner|director|founder|our.story|who.we.are|our.company|meet.the|key.contacts|agents|consultants|office|branch', re.I)
 ROLE = re.compile(r'owner|founder|director|manager|chief|president|partner', re.I)
+
+def canonical_contact_url(url):
+    """Preserve meaningful profile IDs but collapse locale/tracking variants."""
+    p=urlsplit(url)
+    if p.scheme not in ('http','https') or not p.hostname or p.username or p.password:return ''
+    ignored={'display-currency','currency','locale','lang','country','fbclid','gclid','msclkid','ref','source','_gl','_ga'}
+    query=urlencode(sorted((k,v) for k,v in parse_qsl(p.query,keep_blank_values=True)
+                           if k.lower() not in ignored and not k.lower().startswith('utm_')))
+    return urlunsplit((p.scheme,p.netloc.lower(),p.path or '/',query,''))
+
+def contact_url_key(url):
+    p=urlsplit(canonical_contact_url(url))
+    return ((p.hostname or '').removeprefix('www.'),p.path.rstrip('/') or '/',p.query)
+
+def contact_candidate(url):
+    p=urlsplit(url)
+    path=p.path.lower()
+    if re.search(r'/(?:products?|collections?|shop|cart|basket|checkout|account|search|blogs?|news|properties|property|listings|privacy|terms|policies/privacy[^/]*)(?:/|$)',path):
+        return False
+    return bool(CONTACT.search(path) or re.search(r'/policies/contact-information/?$',path))
+
+def ordered_contact_links(links,domain,seen=()):
+    visited={contact_url_key(u) for u in seen};result={}
+    for u in links:
+        try:
+            u=canonical_contact_url(u)
+            if not u or (urlsplit(u).hostname or '').removeprefix('www.').lower()!=domain or not contact_candidate(u):continue
+            key=contact_url_key(u)
+            if key not in visited:result.setdefault(key,u)
+        except ValueError:continue
+    return sorted(result.values(),key=contact_link_priority)
 
 def contact_link_priority(url):
     """Prefer public contact and staff profiles over recruitment/content pages."""
@@ -63,8 +95,8 @@ def parse_page(html, url):
         host = (urlsplit(absolute).hostname or '').lower()
         if any(host == d or host.endswith('.'+d) for d in ('linkedin.com','facebook.com','instagram.com','x.com','twitter.com')):
             socials.append(absolute)
-        if CONTACT.search(a.get_text(' ', strip=True) + ' ' + href) and not re.search(r'login|/account/|sign.in|logout|privacy|cookies?|terms|checkout|/cart/|/basket/|/property/|/properties/|/product/|/shop/',absolute,re.I):
-            links.append(absolute)
+        if contact_candidate(absolute) and not re.search(r'login|sign.in|logout|privacy|cookies?|terms',absolute,re.I):
+            links.append(canonical_contact_url(absolute))
     # Read visible work-contact details, not just clickable links.
     visible = soup.get_text(" ", strip=True)
     phone_pattern = re.compile(r"(?<![\d\w])(?:\+44\s*(?:\(0\)\s*)?|0044\s*|0)(?:\(?\d{2,5}\)?[\s.-]*)\d{3,4}[\s.-]*\d{3,4}(?!\d)")
@@ -112,7 +144,7 @@ def parse_page(html, url):
     # Ordinary team cards: the closest container must contain exactly one
     # plausible person heading, a published leadership role, and their contact.
     person_name = re.compile(r"^(?:Dr\.? )?[^\W\d_][\w.'’-]*(?:\s+[^\W\d_][\w.'’-]*){1,4}$",re.UNICODE)
-    bad_name = re.compile(r"\b(our|team|about|contact|management|staff|office|property|estate|agency|services|welcome|meet|director|manager|support|email|phone|call|sales|company)\b",re.I)
+    bad_name = re.compile(r"\b(our|team|about|contact|management|staff|office|property|estate|agency|services|welcome|meet|director|manager|support|email|phone|call|sales|company|job|vacanc(?:y|ies)|shift)\b",re.I)
     def heading_name(tag):
         v=tag.get_text(" ",strip=True)
         return v if person_name.fullmatch(v) and not bad_name.search(v) else ""
@@ -254,7 +286,10 @@ def parse_page(html, url):
     return {'company_numbers':list(dict.fromkeys(company_numbers)), 'emails':list(dict.fromkeys(emails)), 'phones':list(dict.fromkeys(phones)), 'business_emails':list(dict.fromkeys(business_emails)), 'business_phones':list(dict.fromkeys(business_phones)), 'socials':list(dict.fromkeys(socials)), 'people':people, 'links':links, 'title':soup.title.get_text(' ', strip=True) if soup.title else '', 'description':meta.get('content','') if meta else '', 'text':text[:14000], 'has_contact_form':bool(soup.select('form input, form textarea'))}
 
 
-async def crawl_website(url, max_pages=10, budget=55):
+def fetched_urls(result):return [p["url"] for p in result.get("pages",[]) if p.get("url")]
+
+
+async def crawl_website(url, max_pages=6, budget=28):
     result = {'status':'failed', 'pages':[], 'emails':[], 'phones':[], 'socials':[], 'people':[], 'errors':[]}
     if not url:
         result['status']='no_website'
@@ -265,46 +300,65 @@ async def crawl_website(url, max_pages=10, budget=55):
     except ValueError:
         result['errors'].append({'url':url,'error':'Invalid website URL'})
         return result
-    queue, seen = [url], set()
-    for path in ('/contact-us/', '/contact/', '/about-us/', '/about/', '/meet-the-team/', '/team/', '/our-team/', '/work-with-us/', '/careers/'):
-        queue.append(urljoin(url, path))
+    queue, seen, fetched = [canonical_contact_url(url) or url], set(), set()
+    rules={}
     async def crawl():
         nonlocal queue
-        async with httpx.AsyncClient(headers=HEADERS, timeout=8, follow_redirects=False,
+        async with httpx.AsyncClient(headers=HEADERS, timeout=7, follow_redirects=False,
                                      proxy=SCRAPE_PROXY or None) as client:
+            async def allowed(target):
+                p=urlsplit(target);root=f'{p.scheme}://{p.netloc}'
+                if root not in rules:
+                    await public_url(root)
+                    res=await client.get(root+'/robots.txt')
+                    if res.status_code not in (200,404):return False
+                    rp=RobotFileParser();rp.parse(res.text[:200000].splitlines() if res.status_code==200 else [])
+                    rules[root]=rp
+                return rules[root].can_fetch('*',target)
             while queue and len(seen) < max_pages:
-                target=queue.pop(0)
-                if target in seen: continue
-                seen.add(target)
+                target=queue.pop(0);key=contact_url_key(target)
+                if key in seen:continue
+                seen.add(key)
                 try:
                     response=None
-                    for _ in range(6):
+                    for _ in range(5):
                         await public_url(target)
-                        for attempt in range(2):
-                            response=await client.get(target)
-                            if response.status_code not in (429,500,502,503,504) or attempt: break
-                            await asyncio.sleep(.5)
+                        if not await allowed(target):
+                            result['errors'].append({'url':target,'error':'robots_or_access'})
+                            break
+                        response=await client.get(target)
                         if response.is_redirect:
                             target=urljoin(target,response.headers['location'])
+                            if (urlsplit(target).hostname or '').removeprefix('www.').lower()!=domain:break
                             continue
                         break
+                    if response is None:continue
+                    if response.status_code in (401,403,429):
+                        result['errors'].append({'url':target,'error':f'HTTP_{response.status_code}'})
+                        break
+                    if response.is_redirect:continue
                     response.raise_for_status()
-                    if 'html' not in response.headers.get('content-type','text/html'):
-                        continue
-                    data=parse_page(response.text[:2_000_000],str(response.url))
-                    result['pages'].append({'url':str(response.url),**{k:v for k,v in data.items() if k!='links'}})
+                    if 'html' not in response.headers.get('content-type','text/html'):continue
+                    actual=str(response.url);actual_key=contact_url_key(actual)
+                    if actual_key in fetched:continue
+                    fetched.add(actual_key)
+                    data=parse_page(response.text[:2_000_000],actual)
+                    result['pages'].append({'url':actual,**{k:v for k,v in data.items() if k!='links'}})
                     for k in ('emails','phones','socials','people'):
                         for value in data[k]:
-                            if value not in result[k]: result[k].append(value)
-                    host=(urlsplit(str(response.url)).hostname or '').removeprefix('www.')
-                    discovered=[u for u in data['links'] if urlsplit(u).scheme in ('http','https') and (urlsplit(u).hostname or '').removeprefix('www.')==host and u not in seen]
-                    queue=sorted(dict.fromkeys(discovered+queue), key=contact_link_priority)
-                    if len(result['pages'])==1:
-                        queue.extend(urljoin(str(response.url),p) for p in ('/contact','/about','/team') if urljoin(str(response.url),p) not in seen and urljoin(str(response.url),p) not in queue)
+                            if value not in result[k]:result[k].append(value)
+                    if (any(p.get('email') and p.get('work_phone') for p in result['people']) and
+                            any(p.get('business_emails') for p in result['pages']) and
+                            any(p.get('business_phones') for p in result['pages'])):break
+                    host=(urlsplit(actual).hostname or '').removeprefix('www.').lower()
+                    queue=ordered_contact_links(data['links']+queue,host,[*fetched_urls(result),actual])
+                    queue=[u for u in queue if contact_url_key(u) not in seen]
+                    # Guess only if a home page has no published contact/about links.
+                    if len(result['pages'])==1 and not queue and not urlsplit(actual).path.strip('/'):
+                        queue=ordered_contact_links([urljoin(actual,'/contact'),urljoin(actual,'/about')],host,[actual])
                 except Exception as exc:
-                    result['errors'].append({'url':target,'error':type(exc).__name__})
-                    if isinstance(exc,ValueError) and not result['pages']:
-                        return
+                    result['errors'].append({'url':target,'error':str(getattr(getattr(exc,'response',None),'status_code','') or type(exc).__name__)})
+                    if isinstance(exc,ValueError) and not result['pages']:return
     try: await asyncio.wait_for(crawl(),timeout=budget)
     except asyncio.TimeoutError: result['errors'].append({'url':url,'error':'Crawl time budget reached'})
     if result['pages']: result['status']='partial' if result['errors'] else 'completed'

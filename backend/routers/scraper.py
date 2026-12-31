@@ -32,7 +32,7 @@ router = APIRouter(prefix="/api/scrape", tags=["scraper"])
 
 
 class ScrapeRequest(BaseModel):
-    provider: Literal["local", "apify", "auto", "nhs_ods", "contact_first"] = "auto"
+    provider: Literal["local", "apify", "auto", "nhs_ods", "contact_first", "hybrid"] = "auto"
     mode: Literal["qualified", "contact_qualified", "research"] = "qualified"
     category: str = Field(min_length=1, max_length=200)
     city: str = Field(min_length=1, max_length=200)
@@ -67,6 +67,7 @@ def _job_to_dict(job: ScrapeJob) -> dict:
         "leads_scraped": job.leads_scraped,
         "qualified_count": payload.get('qualified_count'),
         "contact_qualified_count": payload.get("contact_qualified_count"),
+        "actor_metrics":payload.get('actor_metrics'),"scout_suggestions":payload.get('scout_suggestions'),
         "coverage": payload.get("coverage"), "source_metrics":payload.get("source_metrics"), "elapsed_seconds":payload.get("elapsed_seconds"),
         "eligible_candidates": payload.get('eligible_candidates'),
         "foreign_skipped": payload.get('foreign_skipped'),
@@ -109,6 +110,18 @@ def start_scrape(req: ScrapeRequest, background_tasks: BackgroundTasks,
     query = f"{req.category} {req.keywords} in {req.city}" if req.keywords else f"{req.category} in {req.city}"
 
     limit = req.batch_size or req.max_results or DEFAULT_MAX_RESULTS
+    if req.provider=='hybrid':
+        from research.hybrid_v72 import run as run_hybrid,supported
+        country=req.country if req.country not in ('','Unknown') else 'UK'
+        if not supported(req.category,req.city,country,query):
+            raise HTTPException(400,'Hybrid pilot: nationwide UK Real Estate or Ecommerce fashion/clothing keywords only.')
+        if limit>100:raise HTTPException(400,'Hybrid pilot is capped at 100 leads per run.')
+        if req.mode=='research':raise HTTPException(400,'Hybrid pilot supports full or contact qualification, not research-only.')
+        if db.query(ScrapeJob).filter(ScrapeJob.status.in_(['pending','running','paused'])).first():
+            raise HTTPException(409,'Finish the active batch before starting the hybrid pilot.')
+        job=ScrapeJob(query=f'[Hybrid V7.2] {query}',city=req.city,category=req.category,country=country,status='pending',task_payload=json.dumps({'provider':'hybrid','limit':limit,'mode':req.mode,'paid':False,'workers':3}))
+        db.add(job);db.commit();db.refresh(job);background_tasks.add_task(run_hybrid,job.id)
+        return {'job_id':job.id,'mode':req.mode,'message':'Hybrid pilot: agency, contact and source scout actors; one bounded qualification queue.'}
     if req.mode == 'contact_qualified' and req.provider not in ('contact_first','auto'):
         raise HTTPException(400,'Contact-qualified mode uses approved contact-first directory adapters.')
     if req.provider in ('contact_first','auto'):
@@ -208,6 +221,9 @@ def recover_jobs():
                 payload=json.loads(job.task_payload or '{}')
                 if payload.get('provider')=='nhs_ods':
                     from scrapers.nhs_directory import run
+                    threading.Thread(target=run,args=(job.id,),daemon=True).start()
+                elif payload.get('provider')=='hybrid':
+                    from research.hybrid_v72 import run
                     threading.Thread(target=run,args=(job.id,),daemon=True).start()
                 elif payload.get('provider')=='contact_first_v6':
                     from research.contact_v6_job import run

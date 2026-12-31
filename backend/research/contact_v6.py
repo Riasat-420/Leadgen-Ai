@@ -3,7 +3,7 @@ Source-specific parsers fail closed on ambiguous cards. Shared network identity 
 never used as a duplicate key for explicitly independent estate agents.
 """
 from __future__ import annotations
-import asyncio, datetime as dt, json, re, string, time
+import asyncio, datetime as dt, json, re, string, time, unicodedata
 from collections import Counter
 from hashlib import sha256
 from urllib.parse import urlsplit, urljoin, parse_qs
@@ -24,15 +24,16 @@ SOURCES={
  'hortons':('https://hortons.co/agent/',),
  'avenue':('https://theavenue.co.uk/meet-the-partners',),
  'kw':('https://kwuk.com/sitemap.xml',),
+ 'nested':('https://nested.com/sitemap.xml','https://nested.com/partnerships'),
 }
 ROLE_SOURCE='https://join.exp.uk.com/'
 SOCIAL={'linkedin.com','uk.linkedin.com','facebook.com','instagram.com'}
-NETWORKS={'exp':'eXp UK','tle':'The Letting Experts','hortons':'Hortons','avenue':'The Avenue','kw':'Keller Williams UK'}
+NETWORKS={'exp':'eXp UK','tle':'The Letting Experts','hortons':'Hortons','avenue':'The Avenue','kw':'Keller Williams UK','nested':'Nested'}
 NATIONAL={'uk','united kingdom','gb','all uk','nationwide','national'}
 def clean(v):return ' '.join(str(v or '').split())
 def txt(tag):return tag.get_text(' ',strip=True) if tag else ''
 def named(n):
-    return bool(re.fullmatch(r"[A-Za-zÀ-ž][A-Za-zÀ-ž.'-]+(?: +[A-Za-zÀ-ž][A-Za-zÀ-ž.'-]+){1,4}",n)) and not re.search(r'\b(?:estates?|property|properties|agents?|team|group|sales|support|limited|ltd|realty)\b',n,re.I)
+    return bool(re.fullmatch(r"[A-Za-zÀ-ž][A-Za-zÀ-ž.'-]+(?: +[A-Za-zÀ-ž][A-Za-zÀ-ž.'-]+){1,4}",n)) and not re.search(r'\b(?:estates?|property|properties|agents?|team|group|sales|support|limited|ltd|realty|job|vacanc(?:y|ies)|retail park|shift)\b',n,re.I)
 def canon_mail(v):
     m=email(v)
     if m.endswith('@expuk.com'):m=m.replace('@expuk.com','@exp.uk.com')
@@ -40,9 +41,21 @@ def canon_mail(v):
 def named_mail(v,n):
     m=email(v)
     if not m or shared_email(m):return ''
+    # A shared surname or substring does not establish attribution (e.g.
+    # sue.wragg is not George Wragg). Match only published name formats.
+    # Do not infer nicknames/aliases from proximity; ambiguous cards fail closed.
     local=re.sub(r'[^a-z0-9]','',m.split('@')[0])
-    tokens=norm(n).split()
-    return m if tokens and any(len(t)>2 and t in local for t in (tokens[0],tokens[-1])) else ''
+    local=re.sub(r'\d+$','',local)
+    tokens=[re.sub(r'[^a-z]','',word) for word in
+            unicodedata.normalize('NFKD',str(n or '')).casefold().split()]
+    tokens=[word for word in tokens if word]
+    if len(tokens)<2:return ''
+    first,last=tokens[0],tokens[-1]
+    forms={first,first+last,last+first,first[0]+last,first+last[0],
+           ''.join(tokens),first+''.join(word[0] for word in tokens[1:-1])+last}
+    # Surname-only and initials-only routes are too ambiguous without
+    # separately verified personal ownership.
+    return m if local in forms and len(local)>2 else ''
 def norm_person(v):return norm(v)
 def hashed(kind,v):return sha256(f'{kind}:{v}'.encode()).hexdigest() if v else ''
 def person_keys(name,dm_email,dm_phone):
@@ -73,9 +86,9 @@ def href_values(c,prefix):
     return [a['href'][len(prefix):].split('?')[0] for a in c.select('a[href]') if a['href'].lower().startswith(prefix)] if c else []
 def distinct(vals,normalizer):
     return {normalizer(v) for v in vals}-{''}
-def record(kind,name,loc,mail,mobile,source,excerpt,*,website='',role='',role_source='',socials=(),business_phone='',business_email='',query=''):
+def record(kind,name,loc,mail,mobile,source,excerpt,*,website='',role='',role_source='',socials=(),business_phone='',business_email='',query='',allow_direct=False):
     name=clean(name);loc=clean(loc);mail=named_mail(mail,name);mobile=phone(mobile,'UK')
-    if not named(name) or not loc or loc.casefold() in NATIONAL or explicit_non_uk_address(loc) or not mail or not re.match(r'^07[1-5789]',mobile) or not role or not ROLE.search(role) or not valid_source(source):return None
+    if not named(name) or not loc or loc.casefold() in NATIONAL or explicit_non_uk_address(loc) or not mail or not (re.match(r'^07[1-5789]',mobile) or (allow_direct and kind=='nested' and re.fullmatch(r'0[12]\d{9}',mobile))) or not role or not ROLE.search(role) or not valid_source(source):return None
     if not re.search(r'\bindependent\b|\bpartner\b|\bowner\b|\bself.employed\b',role,re.I):return None
     bp=phone(business_phone,'UK');be=email(business_email)
     return {'adapter':kind,'name':name,'location':loc,'decision_maker_name':name,'decision_maker_title':role,'decision_maker_email':mail,'decision_maker_phone':mobile,
@@ -147,7 +160,30 @@ def parse_kw(html,url):
     if len(mails)!=1 or len(nums)!=1:return None
     site=next((a['href'] for a in candidate.select('a[href]') if 'visit my website' in txt(a).casefold() and valid_source(a['href']) and host(a['href']) not in {host(url),*SOCIAL}), '')
     return record('kw',name,loc,next(iter(mails)),next(iter(nums)),url,txt(candidate)+' | Independent Business Owner | '+txt(h1),website=site,role='Independent estate agency business owner',socials=social_links(candidate))
-PARSERS={'tle':parse_tle,'hortons':parse_hortons,'avenue':parse_avenue,'kw':parse_kw}
+def parse_nested(html,url):
+    """A local Nested profile explicitly pairs its contact and area-partner role."""
+    if host(url)!='nested.com':return None
+    s=BeautifulSoup(html,'lxml')
+    for t in s.select('script,style,noscript'):t.decompose()
+    text=s.get_text(' ',strip=True)
+    if 'Get in touch' not in text or 'The modern estate agent' not in text:return None
+    block=text.split('Get in touch',1)[1][:850]
+    m=re.search(r"([a-z0-9._+-]+@nested\.com)\s*[—–|-]\s*((?:\+44\s*|0)[\d ()-]{9,16}\d)\s+([A-Z][A-Za-z’'-]+(?:\s[A-Z][a-zA-Z’'-]+){1,3})\s*[—–-]\s*(Area Partner|Partner Agent|Partner|Local Estate Agent|Personal Estate Agent|Local Partner|Director|Estate Agent|Area Director)\b",block,re.I)
+    if not m:return None
+    mail,number,name,title=m.groups()
+    name=re.sub(r'^get started\s+', '', name, flags=re.I)
+    if re.search(r'\b(?:get started|book now|contact us)\b',name,re.I):return None
+    # Require individual independent partner evidence in page, not a network's central number.
+    if not re.search(r'partner|director',title,re.I) and not re.search(r"run my own|not paid a base salary|100% of my pay|self-employed",text,re.I):return None
+    if not re.search(r"own area|own business|partnered with Nested|not paid a base salary|100% of my pay|Area Partner|self-employed",text,re.I):return None
+    head=s.find('h2');loc=txt(head) if head else ''
+    if not loc:return None
+    if re.search(r'jersey|guernsey|isle of man|dubai|spain|france|republic of ireland',loc,re.I):return None
+    # Central network contacts are intentionally left blank.
+    return record('nested',name,loc,mail,number,url,block[:400],website=url,
+                  role='Self-employed '+title.title(),role_source=url,allow_direct=True)
+
+PARSERS={'tle':parse_tle,'hortons':parse_hortons,'avenue':parse_avenue,'kw':parse_kw,'nested':parse_nested}
 
 class PublicReader:
     def __init__(self):
@@ -225,7 +261,17 @@ async def collect(category,city,country,*,reader=None,progress=None,stop=None,en
                     except Exception:reader.errors[kind]+=1;break
                 return
             page=await reader.read(base)
-            if kind=='kw':
+            if kind=='nested':
+                role_page=await reader.read(SOURCES[kind][1])
+                if not re.search(r'self.employed|Nested Partner',BeautifulSoup(role_page,'lxml').get_text(' ',strip=True),re.I):return
+                urls=[]
+                for x in ElementTree.fromstring(page).iter():
+                    if not x.tag.endswith('}loc') or not x.text or host(x.text)!=host(base):continue
+                    path=urlsplit(x.text).path
+                    if not re.fullmatch(r'/[a-z0-9-]+',path):continue
+                    if re.search(r'privacy|terms|cookie|contact|about|mortgage|calculator|partnership|inconversation|digital-doorknock|selling|letting|buying|career|invest|review|blog|valuation|home|offer|guide|register|help|press|company|region',path):continue
+                    urls.append(x.text)
+            elif kind=='kw':
                 urls=[x.text for x in ElementTree.fromstring(page).iter() if x.tag.endswith('}loc') and x.text and host(x.text)==host(base) and re.fullmatch(r'/agent/[^/]+/?',urlsplit(x.text).path)]
             elif kind=='hortons':
                 urls=profile_links(page,base,r'/agent/(?!page/)[^/]+')
@@ -285,12 +331,20 @@ def contact_assess(lead,checks):
         elif checks.get('independent_contact') and not evidence_fresh(item):reasons.append('Stale evidence for '+k)
     if not ROLE.search(str(getattr(lead,'decision_maker_title','') or '')):reasons.append('Not a decision-maker role')
     if shared_email(getattr(lead,'decision_maker_email','')):reasons.append('Shared inbox')
-    if p.get('name')=='Real Estate' and not phone(getattr(lead,'decision_maker_phone',''),'UK').startswith('07'):reasons.append('No attributed mobile')
+    # Also invalidate previously persisted source-adapter evidence whose
+    # declared personal email doesn't match the person shown on the card.
+    attribution_mismatch=bool(checks.get('independent_contact') and checks.get('source_adapter') in SOURCES and
+                              not named_mail(getattr(lead,'decision_maker_email',''),getattr(lead,'decision_maker_name','')))
+    if attribution_mismatch:reasons.append('Named email does not match decision-maker identity')
+    dm=phone(getattr(lead,'decision_maker_phone',''),'UK')
+    # Specific official source attests independently attributed local work dial.
+    nested_direct=checks.get('source_adapter')=='nested' and checks.get('independent_contact') and host(ev.get('decision_maker_phone',{}).get('source_url'))=='nested.com' and bool(re.fullmatch(r'0[12]\d{9}',dm))
+    if p.get('name')=='Real Estate' and not dm.startswith('07') and not nested_direct:reasons.append('No attributed mobile or verified approved-source direct dial')
     if checks.get('independent_contact') and not checks.get('source_adapter'):reasons.append('No approved independent source')
     if checks.get('duplicate'):reasons.append('Duplicate prospect')
     if checks.get('pipeline',{}).get('status')=='failed':reasons.append('Research failed')
     if checks.get('refresh',{}).get('status')=='needs_review':reasons.append('Original source could not be reconfirmed')
-    return {'status':'contact_qualified' if not reasons else 'needs_review','version':6,'reasons':reasons or ['Named role, public work email and attributed work phone verified'],'full':assess(lead,checks)['status']=='qualified'}
+    return {'status':'contact_qualified' if not reasons else 'needs_review','version':6,'reasons':reasons or ['Named role, public work email and attributed work phone verified'],'full':not attribution_mismatch and assess(lead,checks)['status']=='qualified'}
 
 
 async def refresh_contact_card(lead,prior,reader=None):

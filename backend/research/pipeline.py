@@ -20,7 +20,7 @@ from scrapers.jobspy_adapter import available as jobspy_available, scrape as scr
 from scrapers.providers import crawl_with_fallback, public_search
 from scrapers.estate_agents import is_agency, search_agents, match_manager, clean_url
 from research.qualification import assess, contact_evidence, niche_match, geo_match, host, company_match, name_match, ROLE, phone, email, exclusion_keys
-from scrapers.site_crawler import apply_crawl
+from scrapers.site_crawler import apply_crawl,contact_url_key,contact_candidate,canonical_contact_url
 from research.company_registry import lookup_registry, exact_named_mail
 from research.niche_profiles import get_profile
 from research.research_cache import cached_search,cached_crawl
@@ -142,31 +142,29 @@ async def _targeted_contact_research(lead, website_result, crawler, searcher):
     company=lead.business_name or ''
     domain=host(lead.website)
     if not domain: return website_result, []
-    queries=[f'site:{domain} "{company}" team director owner contact',f'site:{domain} "{company}" (tender OR work with us OR meet the team OR partners) phone email']
+    queries=[f'site:{domain} "{company}" founder director owner team contact']
     if lead.decision_maker_name and (not lead.decision_maker_phone or not lead.decision_maker_email):
         queries.append(f'site:{domain} "{lead.decision_maker_name}" email telephone mobile')
-    if not lead.email or not lead.phone:
-        queries.append(f'site:{domain} contact office email telephone')
-    if lead.decision_maker_name:
-        queries.append(f'"{lead.decision_maker_name}" "{company}" LinkedIn')
+    if not lead.decision_maker_name:
+        queries.append(f'"{company}" founder director owner UK')
     async def lookup(q):
         try: return await asyncio.wait_for(searcher(q, 6), timeout=15)
         except Exception: return {'results':[]}
     responses=await asyncio.gather(*(lookup(q) for q in queries))
     results=[i for r in responses for i in r.get('results',[]) if isinstance(i,dict)]
-    visited={p.get('url') for p in website_result.get('pages',[])}
+    visited={contact_url_key(p.get('url')) for p in website_result.get('pages',[]) if p.get('url')}
     targets=[]
     for item in results:
         url=clean_url(item.get('url'))
-        if url and host(url)==domain and url not in visited and url not in targets:
-            targets.append(url)
+        if url and host(url)==domain and contact_url_key(url) not in visited and contact_candidate(url) and contact_url_key(url) not in {contact_url_key(x) for x in targets}:
+            targets.append(canonical_contact_url(url))
         text=f"{item.get('title','')} {item.get('snippet','')}"
         if lead.decision_maker_name and company_match(lead.decision_maker_name,text) and company_match(company,text):
             if url and host(url) in {'linkedin.com','uk.linkedin.com'} and '/in/' in url:
                 lead.linkedin_profile=url
-    for target in targets[:3]:
+    for target in targets[:2]:
         try:
-            extra=await asyncio.wait_for(crawler(target),timeout=45)
+            extra=await asyncio.wait_for(crawler(target),timeout=15)
             # Keep same-domain page evidence only.
             extra['pages']=[p for p in extra.get('pages',[]) if host(p.get('url'))==domain]
             extra['people']=[p for p in extra.get('people',[]) if host(p.get('source'))==domain]
@@ -180,7 +178,8 @@ async def _job_signals(lead: Lead, searcher=None) -> tuple[str, dict]:
     """Use JobSpy first, then public search results as a no-key fallback."""
     query = f'"{lead.business_name}"'
     location = ', '.join(value for value in (lead.city, lead.country) if value) or 'United Kingdom'
-    sites = ['linkedin', 'indeed', 'glassdoor']
+    # LinkedIn repeatedly rate-limited this job; use public alternative boards.
+    sites = ['indeed', 'glassdoor']
     errors = []
     results = []
     provider = None
@@ -295,6 +294,7 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
         requested_country=target.get('country') or (job.country if job else None) or lead.country
         if not requested_country or str(requested_country).casefold() in {'unknown','global','remote'}:requested_country=policy.get('country','UK')
         checks['niche_profile']={'name':policy['name'],'phone_policy':policy['phone_policy'],'country':requested_country}
+        if isinstance(prior,dict) and prior.get('discovery_category'):checks['discovery_category']=prior['discovery_category']
         if isinstance(prior,dict) and prior.get('directory_seed'):checks['directory_seed']=prior['directory_seed']
         if isinstance(prior,dict) and prior.get('directory_seed_record'):checks['directory_seed_record']=prior['directory_seed_record']
         if not lead.category and requested_category: lead.category=requested_category
@@ -326,8 +326,6 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
             website_result['pages']=[p for p in website_result.get('pages',[]) if host(p.get('url'))==domain]
             website_result['people']=[p for p in website_result.get('people',[]) if host(p.get('source'))==domain]
             apply_crawl(lead, website_result)
-            if not all((lead.email,lead.phone,lead.decision_maker_name,lead.decision_maker_email,lead.decision_maker_phone,lead.linkedin_profile)):
-                website_result, targeted_results = await _targeted_contact_research(lead,website_result,crawler,searcher)
             source_urls.extend(page.get('url') for page in website_result.get('pages', []))
             checks['website'] = {
                 'status': website_result.get('status', 'failed'),
@@ -362,9 +360,19 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
                 source=registry['source_url'];source_urls.append(source)
                 match=exact_named_mail(person['name'],website_result.get('emails',[]),host(lead.website))
                 if match and match!=email(lead.email):lead.decision_maker_email=match
-        if registry.get('status')=='matched' and lead.decision_maker_name and not all((lead.decision_maker_email,lead.decision_maker_phone)):
-            website_result, _ = await _targeted_contact_research(lead,website_result,crawler,searcher)
+        if lead.website and not all((lead.decision_maker_name,lead.decision_maker_email,lead.decision_maker_phone)):
+            async def targeted_crawler(url):
+                if website_crawler:
+                    # Production Maps wrapper accepts a single-page budget; test/injected readers remain supported.
+                    import inspect
+                    if 'max_pages' in inspect.signature(website_crawler).parameters:
+                        return await cached_crawl(lambda u:website_crawler(u,max_pages=1),url)
+                    return await website_crawler(url)
+                return await cached_crawl(lambda u:crawl_with_fallback(u,max_pages=1),url)
+            website_result, _ = await _targeted_contact_research(lead,website_result,targeted_crawler,searcher)
             source_urls.extend(p.get('url') for p in website_result.get('pages',[]))
+        if lead.website:
+            checks['website'].update({'status':website_result.get('status','failed'),'pages':len(website_result.get('pages',[])),'emails':len(website_result.get('emails',[])),'people':len(website_result.get('people',[])),'errors':website_result.get('errors',[])})
         checks['company_registry']=registry
         # 2. Public decision-maker and social-profile search.
         decision_query = (f'"{lead.business_name}" founder owner director CEO '
@@ -515,7 +523,10 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
                     checks['duplicate']={'existing_lead_id':other.id}
                     break
         # 3. Hiring signals from JobSpy and public search fallbacks.
-        hiring_provider, hiring = await _job_signals(lead, searcher)
+        if lead.decision_maker_name and (lead.decision_maker_phone or lead.decision_maker_email):
+            hiring_provider, hiring = await _job_signals(lead, searcher)
+        else:
+            hiring_provider,hiring='none',{'status':'deferred_missing_contact','results':[],'errors':[]}
         lead.hiring_status = 'Hiring' if hiring.get('results') else 'Unknown'
         lead.hiring_details = json.dumps({'provider': hiring_provider, **hiring}, ensure_ascii=False)
         source_urls.extend(item.get('url') for item in hiring.get('results', []) if isinstance(item, dict))

@@ -389,10 +389,13 @@ def list_leads(
         )
 
     if dashboard_tier:
-        if dashboard_tier not in ('qualified','fully_enriched','needs_review','rejected'):
+        if dashboard_tier not in ('qualified','agency_qualified','fully_enriched','needs_review','rejected'):
             raise HTTPException(400,'Invalid dashboard tier')
         cols=(Lead.id,Lead.category,Lead.country,Lead.city,Lead.address,Lead.source,Lead.research_status,Lead.qualification_status,Lead.research_checks,Lead.decision_maker_name,Lead.decision_maker_title,Lead.decision_maker_email,Lead.decision_maker_phone,Lead.email,Lead.phone,Lead.website,Lead.business_name)
-        ids=[r.id for r in q.with_entities(*cols).yield_per(500) if dashboard_classify(r)['tier']==dashboard_tier]
+        def matches(r):
+            view=dashboard_classify(r)
+            return bool(view.get('agency_qualified')) if dashboard_tier=='agency_qualified' else view['tier']==dashboard_tier
+        ids=[r.id for r in q.with_entities(*cols).yield_per(500) if matches(r)]
         q=q.filter(Lead.id.in_(ids))
     total = q.count()
     sort_columns = {
