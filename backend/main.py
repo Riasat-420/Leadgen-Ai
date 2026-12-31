@@ -52,7 +52,7 @@ app.include_router(verification_router.router)
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "service": "LeadGen AI", "runtime_version": "contact-directed-v7.2-2026-12-31"}
+    return {"status": "ok", "service": "LeadGen AI", "runtime_version": "niche-role-v7.3-pilot-2026-12-31"}
 
 # ── Static Frontend ────────────────────────────────────────
 FRONTEND_DIR = os.path.join(os.path.dirname(__file__), "..", "frontend")

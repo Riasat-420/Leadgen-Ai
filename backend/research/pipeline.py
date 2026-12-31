@@ -22,6 +22,7 @@ from scrapers.estate_agents import is_agency, search_agents, match_manager, clea
 from research.qualification import assess, contact_evidence, niche_match, geo_match, host, company_match, name_match, ROLE, phone, email, exclusion_keys
 from scrapers.site_crawler import apply_crawl,contact_url_key,contact_candidate,canonical_contact_url
 from research.company_registry import lookup_registry, exact_named_mail
+from research.niche_role_adapter import role_candidates, agency_marker
 from research.niche_profiles import get_profile
 from research.research_cache import cached_search,cached_crawl
 from research.directory_research import lookup_directory_contacts,apply_directory_contacts
@@ -325,6 +326,7 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
             domain=host(lead.website)
             website_result['pages']=[p for p in website_result.get('pages',[]) if host(p.get('url'))==domain]
             website_result['people']=[p for p in website_result.get('people',[]) if host(p.get('source'))==domain]
+            website_result['people'].extend(role_candidates(lead, website_result['pages']))
             apply_crawl(lead, website_result)
             source_urls.extend(page.get('url') for page in website_result.get('pages', []))
             checks['website'] = {
@@ -360,6 +362,7 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
                 source=registry['source_url'];source_urls.append(source)
                 match=exact_named_mail(person['name'],website_result.get('emails',[]),host(lead.website))
                 if match and match!=email(lead.email):lead.decision_maker_email=match
+        targeted_results=[]
         if lead.website and not all((lead.decision_maker_name,lead.decision_maker_email,lead.decision_maker_phone)):
             async def targeted_crawler(url):
                 if website_crawler:
@@ -369,7 +372,9 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
                         return await cached_crawl(lambda u:website_crawler(u,max_pages=1),url)
                     return await website_crawler(url)
                 return await cached_crawl(lambda u:crawl_with_fallback(u,max_pages=1),url)
-            website_result, _ = await _targeted_contact_research(lead,website_result,targeted_crawler,searcher)
+            website_result, targeted_results = await _targeted_contact_research(lead,website_result,targeted_crawler,searcher)
+            website_result['people'].extend(role_candidates(lead, website_result.get('pages',[])))
+            apply_crawl(lead,website_result)
             source_urls.extend(p.get('url') for p in website_result.get('pages',[]))
         if lead.website:
             checks['website'].update({'status':website_result.get('status','failed'),'pages':len(website_result.get('pages',[])),'emails':len(website_result.get('emails',[])),'people':len(website_result.get('people',[])),'errors':website_result.get('errors',[])})
@@ -522,6 +527,16 @@ async def enrich_lead(lead: Lead, db, website_crawler=None, public_searcher=None
                 if (domain and host(other.website)==domain) or (number and phone(other.phone,other_country)==number) or (name and name==company_key(other.business_name)) or (business_mail and email(other.email)==business_mail) or (dm_mail and email(other.decision_maker_email)==dm_mail) or (dm_number and phone(other.decision_maker_phone,other_country)==dm_number):
                     checks['duplicate']={'existing_lead_id':other.id}
                     break
+        # Agency qualification is separate from direct-contact export eligibility.
+        marker=agency_marker(lead,checks,pages,targeted_results)
+        if marker:
+            checks['agency_quality']=marker
+        elif isinstance(prior.get('agency_quality'),dict):
+            # Preserve only a still-valid audited fallback; never recreate it
+            # from an incomplete search or stale mismatched identity.
+            from research.dashboard_quality import classify
+            held={**checks,'agency_quality':prior['agency_quality']}
+            if classify(lead,held).get('agency_qualified'):checks['agency_quality']=prior['agency_quality']
         # 3. Hiring signals from JobSpy and public search fallbacks.
         if lead.decision_maker_name and (lead.decision_maker_phone or lead.decision_maker_email):
             hiring_provider, hiring = await _job_signals(lead, searcher)

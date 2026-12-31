@@ -10,7 +10,7 @@ from urllib.parse import quote, urljoin
 from urllib.robotparser import RobotFileParser
 import httpx
 from bs4 import BeautifulSoup
-from research.qualification import company_key, company_match, norm, UK, name_match, email, shared_email
+from research.qualification import company_key, company_match, norm, UK, name_match, email, shared_email, host, valid_source
 
 BASE='https://find-and-update.company-information.service.gov.uk'
 NUMBER=r'(?:[0-9]{8}|(?:SC|NI|OC|SO|NC|LP|SL|NL)[0-9]{6})'
@@ -28,7 +28,30 @@ def company_numbers(pages):
             if re.fullmatch(NUMBER,str(n),re.I):found.add(str(n).upper())
     return sorted(found)
 
-def local_match(lead,text):
+def official_address_postcode(lead,pages):
+    """Exact location from one labelled first-party business address; never infer a city."""
+    domain=host(getattr(lead,'website',''))
+    if not domain:return ''
+    labels=re.compile(r'\b(?:registered office|registered address|physical address|business address|company address|head office|contact address)\b',re.I)
+    codes=set()
+    for page in pages:
+        url=page.get('url','')
+        if host(url)!=domain or not valid_source(url) or not url.startswith('https://'):continue
+        text=str(page.get('text',''))
+        for m in labels.finditer(text):
+            after=text[m.end():m.end()+165]
+            found={re.sub(r'\s','',x).upper() for x in POSTCODE.findall(after)}
+            if len(found)==1:codes.update(found)
+            elif len(found)>1:return ''
+    return next(iter(codes)) if len(codes)==1 else ''
+
+
+def local_match(lead,text,official_postcode=''):
+    if official_postcode:
+        # On nationwide discovery the official business address is matching
+        # evidence, not a new address written to the lead.
+        return official_postcode in {re.sub(r'\s','',x).upper() for x in POSTCODE.findall(str(text or ''))}
+
     text=str(text or '')
     for p in POSTCODE.findall(str(getattr(lead,'address','') or '')):
         if re.sub(r'\s','',p).casefold() in re.sub(r'\s','',text).casefold():return True
@@ -75,6 +98,7 @@ async def lookup_registry(lead, pages, fetch=None):
     company=getattr(lead,'business_name','') or ''
     if not company:return {'status':'no_company','people':[]}
     numbers=company_numbers(pages)
+    postcode=official_address_postcode(lead,pages)
     text=' '.join(str(p.get('title',''))+' '+str(p.get('text','')) for p in pages)
     # A public directory link alone cannot establish the company identity.
     if not company_match(company,text): return {'status':'website_identity_unverified','people':[]}
@@ -88,7 +112,7 @@ async def lookup_registry(lead, pages, fetch=None):
                 a=li.select_one('a[href*="/company/"]')
                 if not a:continue
                 n=' '.join(a.stripped_strings)
-                if company_key(company)!=company_key(n) or BAD_LINK.search(' '.join(li.stripped_strings)) or not local_match(lead,' '.join(li.stripped_strings)):continue
+                if company_key(company)!=company_key(n) or BAD_LINK.search(' '.join(li.stripped_strings)) or not local_match(lead,' '.join(li.stripped_strings),postcode):continue
                 match=re.search(r'/company/('+NUMBER+r')\b',a.get('href',''),re.I)
                 if match:ids.append(match[1].upper())
             ids=list(dict.fromkeys(ids))
@@ -102,10 +126,10 @@ async def lookup_registry(lead, pages, fetch=None):
         if not title or not (company_key(company)==company_key(title) or company_match(title,text)):return {'status':'company_name_mismatch','people':[]}
         status=profile.select_one('#company-status,dd[id="company-status"]')
         if not status or norm(status.get_text(' ',strip=True))!='active':return {'status':'company_inactive_or_unverified','people':[]}
-        if not numbers and not local_match(lead,' '.join(profile.stripped_strings)):return {'status':'registry_location_mismatch','people':[]}
+        if not numbers and not local_match(lead,' '.join(profile.stripped_strings),postcode):return {'status':'registry_location_mismatch','people':[]}
         officers=url+'/officers'
         people=parse_officers(await get(officers))
-        return {'status':'matched' if people else 'no_active_officers','company_name':title,'company_number':number,'source_url':officers,'people':people}
+        return {'status':'matched' if people else 'no_active_officers','company_name':title,'company_number':number,'source_url':officers,'people':people,'identity_basis':'official_registration_number' if numbers else ('exact_first_party_postcode' if postcode else 'existing_location_match')}
     if fetch:
         return await resolve(fetch)
     try:

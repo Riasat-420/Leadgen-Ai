@@ -159,7 +159,7 @@ async def run_async(job_id):
                 j=db.get(ScrapeJob,job_id)
                 if not j or j.status!='running':return
                 total,full,cc=_counts(db,job_id)
-                data=json.loads(j.task_payload or '{}');data.update({'actor_metrics':dict(stats),'source_metrics':{'source_counts':{k.split(':',1)[1]:v for k,v in stats.items() if k.startswith('discovered:') or k.startswith('source:')},'errors':{k:v for k,v in stats.items() if k.startswith('error:')}},'qualified_count':full,'contact_qualified_count':cc,'eligible_candidates':total,'duplicate_skipped':stats.get('duplicate_queue',0)+stats.get('outcome:duplicate',0),'scout_suggestions':suggestions,'paid':False})
+                data=json.loads(j.task_payload or '{}');data.update({'actor_metrics':dict(stats),'source_metrics':{'source_counts':{k.split(':',1)[1]:v for k,v in stats.items() if k.startswith('discovered:') or k.startswith('source:')},'errors':{k:v for k,v in stats.items() if k.startswith('error:')}},'qualified_count':full,'contact_qualified_count':cc,'agency_qualified_count':stats.get('outcome:agency_qualified',0),'eligible_candidates':total,'duplicate_skipped':stats.get('duplicate_queue',0)+stats.get('outcome:duplicate',0),'scout_suggestions':suggestions,'paid':False})
                 j.task_payload=json.dumps(data);j.leads_scraped=total;j.leads_found=full if mode=='qualified' else cc;checked=sum(v for k,v in stats.items() if k.startswith('checked:'));j.progress=min(95,round(10+85*checked/100,1));db.commit()
     async def process(lane,r):
         if not await ready():return 'target_met'
@@ -205,8 +205,11 @@ async def run_async(job_id):
                 c=contact_assess(l,checks)
                 if l.research_status=='completed' and l.qualification_status!='qualified' and c['status']=='contact_qualified':
                     l.qualification_status='contact_qualified';l.qualification_reason='; '.join(c['reasons']);checks['new_export_eligible']=True;l.research_checks=json.dumps(checks);db.commit()
-                if l.qualification_status in ('qualified','contact_qualified'):known.update(key)
-                return l.qualification_status
+                from research.dashboard_quality import classify
+                agency=classify(l,checks).get('agency_qualified',False)
+                if agency:save_live(db,l,checks);db.commit()
+                if l.qualification_status in ('qualified','contact_qualified') or agency:known.update(key)
+                return 'agency_qualified' if agency else l.qualification_status
     try:
         await run_actors({'agency':agency,'contact_first':contact,'resource_scout':scout,'resume':recovery},process,workers=3,capacity=16,stop=ready,metrics=metrics,on_progress=progress,max_candidates=100)
         await progress(metrics)
@@ -214,7 +217,7 @@ async def run_async(job_id):
             j=db.get(ScrapeJob,job_id)
             if j and j.status=='running':
                 total,f,cc=_counts(db,job_id);j.leads_scraped=total;j.leads_found=f if mode=='qualified' else cc;j.progress=100;j.status='completed';j.completed_at=dt.datetime.utcnow();j.error_message=None if j.leads_found>=limit else f'{j.leads_found}/{limit} qualified; sources exhausted; incomplete details retained for review.'
-                data=json.loads(j.task_payload or '{}');data.update({'actor_metrics':dict(metrics),'qualified_count':f,'contact_qualified_count':cc,'elapsed_seconds':round(time.monotonic()-start,2),'paid':False,'scout_suggestions':suggestions});j.task_payload=json.dumps(data);db.commit()
+                data=json.loads(j.task_payload or '{}');data.update({'actor_metrics':dict(metrics),'qualified_count':f,'contact_qualified_count':cc,'agency_qualified_count':metrics.get('outcome:agency_qualified',0),'elapsed_seconds':round(time.monotonic()-start,2),'paid':False,'scout_suggestions':suggestions});j.task_payload=json.dumps(data);db.commit()
     except Exception as exc:
         with SessionLocal() as db:
             j=db.get(ScrapeJob,job_id)
