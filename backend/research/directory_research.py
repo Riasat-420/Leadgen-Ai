@@ -228,18 +228,23 @@ def apply_directory_contacts(lead,checks,result):
 
 async def discover_directory_candidates(category,city,searcher,fetcher=None,limit=30):
     profile=get_profile(category);fetcher=fetcher or fetch_public_source
-    queries=list(source_queries(profile,city=city));matches=[];errors=[];seen=set();attempts=0
+    queries=list(source_queries(profile,city=city));matches=[];errors=[];seen=set();attempts=0;search_metrics={"returned":0,"off_target":0,"provider_errors":0}
     responses=await asyncio.gather(*(searcher(q,min(limit,25)) for _,q in queries),return_exceptions=True)
     for (source,_),result in zip(queries,responses):
         if isinstance(result,Exception):errors.append({'source':source['label'],'error':type(result).__name__});continue
+        for err in result.get('errors',[]):
+            errors.append({'source':source['label'],'provider':str(err.get('provider','')),'error':str(err.get('error',''))})
+            search_metrics['provider_errors']+=1
         for item in result.get('results',[]):
-            url=item.get('url')
+            url=item.get('url');search_metrics['returned']+=1
             if len(matches)>=limit or attempts>=min(2*limit,40):break
-            if url in seen or not allowed_source(url,source):continue
+            if not allowed_source(url,source):
+                search_metrics['off_target']+=1;continue
+            if url in seen:continue
             seen.add(url);attempts+=1
             try:
                 page=await asyncio.wait_for(fetcher(url,source),timeout=18)
                 rec=parse_directory_page(page['html'],page['url'],source)
                 if rec and any(pe.get('email') or pe.get('work_phone') for pe in rec['people']) and host(rec['website']) not in {host(x['website']) for x in matches}:matches.append(rec)
             except Exception as exc:errors.append({'source':source['label'],'error':type(exc).__name__})
-    return {'profile':profile['name'],'records':matches,'pages_checked':attempts,'errors':errors,'paid':False}
+    return {'profile':profile['name'],'records':matches,'pages_checked':attempts,'errors':errors,'search_metrics':search_metrics,'paid':False}

@@ -73,6 +73,7 @@ def _job_to_dict(job: ScrapeJob) -> dict:
         "actor_metrics":payload.get('actor_metrics'),"scout_suggestions":payload.get('scout_suggestions'),
         "coverage": payload.get("coverage"), "source_metrics":payload.get("source_metrics"), "elapsed_seconds":payload.get("elapsed_seconds"),
         "eligible_candidates": payload.get('eligible_candidates'),
+        "profiles_seen":payload.get('profiles_seen'),"profiles_examined":payload.get('profiles_examined'),
         "foreign_skipped": payload.get('foreign_skipped'),
         "duplicate_skipped": payload.get('duplicate_skipped'),
         "search_scopes": payload.get('search_scopes'),

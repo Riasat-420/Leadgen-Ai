@@ -5,13 +5,13 @@ remain intact. The coordinator resumes pending agency rows, deduplicates before
 writing and records source yield. New source suggestions are not auto-enabled.
 """
 from __future__ import annotations
-import asyncio, datetime as dt, json, re, time
+import asyncio, datetime as dt, json, re, time, copy
 from collections import Counter
 from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 from database import Lead, ScrapeJob, Setting, SessionLocal
 from research.qualification import assess,host,company_key,valid_source,exclusion_keys,phone
-from research.contact_v6 import collect,person_keys,existing_keys,build_checks,contact_assess
+from research.contact_v6 import collect,person_keys,existing_keys,build_checks,contact_assess,profile_key
 from research.contact_v6_job import enhance,tracker
 from research.directory_research import discover_directory_candidates,fetch_public_source
 from research.niche_profiles import get_profile
@@ -19,6 +19,7 @@ from research.research_cache import cached_search
 from research.pipeline import enrich_lead
 from scrapers.providers import public_search
 from research.evidence_ledger import save_live
+from research.safeguards import fresh
 
 FASHION_SOURCE={'label':'British Made Clothing brand index','url':'https://www.britishmadeclothing.co.uk/brands','detail_path':'/brands','enabled':False,'max_bytes':3000000}
 NATIONAL={'uk','united kingdom','gb','nationwide','all uk'}
@@ -107,11 +108,44 @@ async def run_async(job_id):
         if not supported(category,city,country,query):
             job.status='failed';job.error_message='Hybrid pilot currently supports nationwide UK Real Estate and Fashion Ecommerce.';db.commit();return
         job.status='running';job.started_at=job.started_at or dt.datetime.utcnow();db.commit()
-        known=tracker(db);known_domains=set()
+        known=tracker(db);known_domains=set();known_profiles=set()
         for row in db.query(Lead).all():
-            if row.scrape_job_id!=job_id or row.research_status in ('completed','blocked'):known.update(existing_keys(row))
+            if row.scrape_job_id!=job_id or row.research_status in ('completed','blocked'):
+                known.update(existing_keys(row))
+                if row.decision_maker_name and existing_keys(row):
+                    try:sr=json.loads(row.research_checks or '{}').get('source_record',{}).get('source','')
+                    except (ValueError,AttributeError):sr=''
+                    for u in [row.website or '',sr]+str(row.source_urls or '').splitlines():
+                        k=profile_key(u)
+                        if k:known_profiles.add(k)
             if row.website:known_domains.add(host(row.website))
+        saved_history=db.query(Setting).filter_by(key='hybrid_profile_scan_v8_1').first()
+        try:history=json.loads(saved_history.value or '{}') if saved_history else {}
+        except ValueError:history={}
+        history={k:v for k,v in history.items() if isinstance(v,str) and fresh(v,1)} if isinstance(history,dict) else {}
         pending=[r.id for r in db.query(Lead).filter_by(scrape_job_id=job_id).all() if r.research_status not in ('completed','blocked')]
+    prepared={};prep_sem=asyncio.Semaphore(3);source_detail={};last_scan_update=0.0
+    def contact_key(r):return (r['source'],tuple(sorted(person_keys(r['name'],r['decision_maker_email'],r['decision_maker_phone']))))
+    async def prepare_contact(r):
+        r=copy.deepcopy(r);checks=build_checks(r,category,city,country)
+        async with prep_sem:
+            if await ready():
+                try:await enhance(r,checks)
+                except Exception:metrics['preparation_error']+=1
+        metrics['provisional_prepared']+=1
+        return r,checks
+    async def on_candidate(r):
+        k=contact_key(r)
+        if k not in prepared and len(prepared)<50:
+            prepared[k]=asyncio.create_task(prepare_contact(r));metrics['provisional_queued']+=1
+    async def on_scan(kind,stage,scans,counts,errors):
+        nonlocal last_scan_update
+        for k,v in scans.items():metrics[k]=v
+        for k,v in counts.items():metrics['source:'+k]=v
+        for k,v in errors.items():metrics['source_error:'+k]=v
+        now=time.monotonic()
+        if stage in ('index','links','done') or now-last_scan_update>=3:
+            last_scan_update=now;await progress(metrics)
     async def ready():
         while True:
             with SessionLocal() as db:
@@ -126,6 +160,8 @@ async def run_async(job_id):
             records=await fashion_discover()
         else:
             d=await discover_directory_candidates(category,city,search,limit=40);records=d['records'];metrics['directory_pages']=d['pages_checked'];metrics['directory_errors']=len(d['errors'])
+            metrics.update({'directory_'+k:v for k,v in d.get('search_metrics',{}).items()})
+            await progress(metrics)
         candidates=[]
         for r in records:
             domain=host(r.get('website'))
@@ -134,9 +170,34 @@ async def run_async(job_id):
         return candidates[:(100 if get_profile(category)['name']=='Ecommerce' else 50)]
     async def contact():
         if get_profile(category)['name']!='Real Estate':return []
-        recs,detail=await collect(category,city,country,known_keys=known,stop=ready)
+        recs,detail=await collect(category,city,country,known_keys=known,stop=ready,
+                                  known_profile_urls=known_profiles,recent_urls=set(history),
+                                  on_record=on_candidate,on_scan=on_scan,max_unknown_pages=60)
+        source_detail.update({k:v for k,v in detail.items() if k!='scanned_urls'})
+        for k,v in detail.get('scan_metrics',{}).items():metrics[k]=v
         for k,v in detail.get('source_counts',{}).items():metrics['source:'+k]=v
-        return [{**r,'key':'person:'+next(iter(sorted(person_keys(r['name'],r['decision_maker_email'],r['decision_maker_phone'])))),'kind':'contact'} for r in recs if not person_keys(r['name'],r['decision_maker_email'],r['decision_maker_phone'])&known][:50]
+        for k,v in detail.get('error_types',{}).items():metrics['source_error:'+k]=v
+        metrics['duplicate_contact_total']=sum(detail.get('pre_skipped_known_person',{}).values())
+        metrics['shared_route_conflicts']=detail.get('shared_route_conflicts',0)
+        admitted=[r for r in recs if not person_keys(r['name'],r['decision_maker_email'],r['decision_maker_phone'])&known][:50]
+        admitted_keys={contact_key(r) for r in admitted}
+        # Retain only recent successful non-candidate scans. Do not suppress a
+        # fresh eligible contact if the job was interrupted before persistence.
+        candidate_profiles={profile_key(r['source']) for r in recs}
+        history.update({k:v for k,v in detail.get('scanned_urls',{}).items() if k not in candidate_profiles})
+        with SessionLocal() as db:
+            st=db.query(Setting).filter_by(key='hybrid_profile_scan_v8_1').first()
+            clean_history=dict(sorted(history.items(),key=lambda x:x[1],reverse=True)[:5000])
+            if st:st.value=json.dumps(clean_history)
+            else:db.add(Setting(key='hybrid_profile_scan_v8_1',value=json.dumps(clean_history)))
+            db.commit()
+        # Cancel provisional work on records that failed the final global route
+        # uniqueness gate. Never persist a provisional record.
+        unused=[t for k,t in prepared.items() if k not in admitted_keys]
+        for t in unused:
+            if not t.done():t.cancel()
+        if unused:await asyncio.gather(*unused,return_exceptions=True)
+        return [{**r,'key':'person:'+next(iter(sorted(person_keys(r['name'],r['decision_maker_email'],r['decision_maker_phone'])))),'kind':'contact'} for r in admitted]
     async def recovery():
         return [{'kind':'resume','id':i,'key':'resume:'+str(i)} for i in pending]
     async def scout():
@@ -158,13 +219,19 @@ async def run_async(job_id):
                 j=db.get(ScrapeJob,job_id)
                 if not j or j.status!='running':return
                 total,full,cc=_counts(db,job_id)
-                data=json.loads(j.task_payload or '{}');data.update({'actor_metrics':dict(stats),'source_metrics':{'source_counts':{k.split(':',1)[1]:v for k,v in stats.items() if k.startswith('discovered:') or k.startswith('source:')},'errors':{k:v for k,v in stats.items() if k.startswith('error:')}},'qualified_count':full,'contact_qualified_count':cc,'agency_qualified_count':stats.get('outcome:agency_qualified',0),'eligible_candidates':total,'duplicate_skipped':stats.get('duplicate_queue',0)+stats.get('outcome:duplicate',0),'scout_suggestions':suggestions,'paid':False})
-                j.task_payload=json.dumps(data);j.leads_scraped=total;j.leads_found=full if mode=='qualified' else cc;checked=sum(v for k,v in stats.items() if k.startswith('checked:'));j.progress=min(95,round(10+85*checked/100,1));db.commit()
+                scan_total=sum(v for k,v in stats.items() if k.startswith('profile_links:'))
+                scanned=sum(v for k,v in stats.items() if k.startswith(('profile_fetched:','known_profile_skip:','recent_profile_skip:')))
+                early_duplicates=sum(v for k,v in stats.items() if k.startswith(('known_profile_skip:','duplicate_contact:')))
+                data=json.loads(j.task_payload or '{}');data.update({'actor_metrics':dict(stats),'source_metrics':{**source_detail,'source_counts':{k.split(':',1)[1]:v for k,v in stats.items() if k.startswith('discovered:') or k.startswith('source:')},'errors':{k:v for k,v in stats.items() if k.startswith(('error:','source_error:'))}},'qualified_count':full,'contact_qualified_count':cc,'agency_qualified_count':stats.get('outcome:agency_qualified',0),'eligible_candidates':total,'duplicate_skipped':early_duplicates+stats.get('duplicate_queue',0)+stats.get('outcome:duplicate',0),'profiles_seen':scan_total,'profiles_examined':scanned,'scout_suggestions':suggestions,'paid':False})
+                j.task_payload=json.dumps(data);j.leads_scraped=total;j.leads_found=full if mode=='qualified' else cc;checked=sum(v for k,v in stats.items() if k.startswith('checked:'));j.progress=min(95,max(j.progress or 0,round(5+55*scanned/max(scan_total,1)+35*checked/max(1,limit),1)));db.commit()
     async def process(lane,r):
         if not await ready():return 'target_met'
         if r['kind']=='contact':
-            checks=build_checks(r,category,city,country)
-            await enhance(r,checks)
+            t=prepared.get(contact_key(r))
+            if t:
+                r,checks=await t
+            else:
+                r,checks=await prepare_contact(r)
             async with write_lock:
                 with SessionLocal() as db:
                     j=db.get(ScrapeJob,job_id)
@@ -215,12 +282,16 @@ async def run_async(job_id):
         with SessionLocal() as db:
             j=db.get(ScrapeJob,job_id)
             if j and j.status=='running':
-                total,f,cc=_counts(db,job_id);j.leads_scraped=total;j.leads_found=f if mode=='qualified' else cc;j.progress=100;j.status='completed';j.completed_at=dt.datetime.utcnow();j.error_message=None if j.leads_found>=limit else f'{j.leads_found}/{limit} qualified; sources exhausted; incomplete details retained for review.'
+                total,f,cc=_counts(db,job_id);j.leads_scraped=total;j.leads_found=f if mode=='qualified' else cc;j.progress=100;j.status='completed';j.completed_at=dt.datetime.utcnow();j.error_message=None if j.leads_found>=limit else f'{j.leads_found}/{limit} qualified; '+('per-source page budget reached' if any(k.startswith('page_budget_reached:') and v for k,v in metrics.items()) else 'enabled source candidates exhausted')+'; incomplete details retained for review.'
                 data=json.loads(j.task_payload or '{}');data.update({'actor_metrics':dict(metrics),'qualified_count':f,'contact_qualified_count':cc,'agency_qualified_count':metrics.get('outcome:agency_qualified',0),'elapsed_seconds':round(time.monotonic()-start,2),'paid':False,'scout_suggestions':suggestions});j.task_payload=json.dumps(data);db.commit()
     except Exception as exc:
         with SessionLocal() as db:
             j=db.get(ScrapeJob,job_id)
             if j and j.status not in ('cancelled','paused'):
                 j.status='failed';j.error_message='Hybrid pilot stopped: '+type(exc).__name__;j.completed_at=dt.datetime.utcnow();db.commit()
+    finally:
+        for t in prepared.values():
+            if not t.done():t.cancel()
+        if prepared:await asyncio.gather(*prepared.values(),return_exceptions=True)
 
 def run(job_id):asyncio.run(run_async(job_id))

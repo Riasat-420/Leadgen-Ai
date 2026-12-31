@@ -1,13 +1,21 @@
 """Local-only UK shortlist results, separate from both caller releases and the public frontend."""
 import asyncio
+import csv
+import io
+import re
 import json
 import threading
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 from enrich_batch import research
 from enrich_registry import OUT, SOURCE, inputs
+from database import SessionLocal
+from research.uk_sources import RULES
+from research.website_batch import seed, saved_keys
+from research.qualification import exclusion_keys
+from research.safeguards import fresh
 
 
 def local(request: Request):
@@ -41,6 +49,33 @@ def download(item:str):
         raise HTTPException(404,'Report unavailable')
     return FileResponse(OUT/FILES[item],filename=FILES[item],headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
 
+
+def candidate_seeds(rows,niche,known):
+    """Identity-confirmed official company websites for operator review only.
+    No contact claims, no permission attestation, no job start."""
+    result=[];seen=set(known)
+    for row in rows:
+        if row.get('Niche')!=niche or row.get('Website evidence') not in ('registration_and_name','legal_name_and_postcode') or not fresh(row.get('Website checked UTC'),30):continue
+        try:r=seed(row.get('Company Name',''),row.get('Company Website',''))
+        except (ValueError,TypeError):continue
+        if r['name'].lstrip().startswith(('=','+','-','@')):continue
+        keys=exclusion_keys(r['name'],r['website'],'','UK')
+        if keys&seen:continue
+        seen.update(keys);result.append([r['name'],r['website']])
+    return result
+
+
+@router.get('/seeds')
+def shortlist_seeds(niche:str):
+    if niche not in RULES:raise HTTPException(400,'Select a UK niche')
+    if lock.locked():raise HTTPException(409,'Report being refreshed')
+    path=OUT/'Companies.csv'
+    if not path.is_file() or not (OUT/'summary.json').is_file():raise HTTPException(404,'Report unavailable')
+    with SessionLocal() as db:known=saved_keys(db)
+    with path.open(encoding='utf-8-sig',newline='') as f:rows=candidate_seeds(csv.DictReader(f),niche,known)
+    out=io.StringIO();writer=csv.writer(out);writer.writerow(['Company Name','Company Website']);writer.writerows(rows)
+    fn=re.sub(r'[^A-Za-z0-9]+','_',niche).strip('_')+'_review_website_candidates.csv'
+    return Response(out.getvalue(),media_type='text/csv; charset=utf-8',headers={'Content-Disposition':f'attachment; filename="{fn}"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-LeadGen-Seed-Count':str(len(rows))})
 
 def refresh():
     global error

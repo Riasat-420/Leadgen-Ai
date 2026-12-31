@@ -35,6 +35,12 @@ Registration numbers and normalised names were deduplicated across the pack. Sav
 
 To refresh from the repository root, run `.venv313/Scripts/python.exe -B backend/source_shortlist.py --part 4 --count 100` against the latest monthly publication. Change the part number to sample another file. Each run writes a separate timestamped discovery folder. Compare by registration number with all previous shortlists before combining runs. A refreshed snapshot can repeat prior companies. No website research or outreach runs during this command.
 
+## V8.1 incremental discovery (31 December 2026)
+
+Real Estate hybrid discovery now rejects exact known profile URLs before fetching, remembers successful noncandidate profile scans for 24 hours, and limits each source to 60 previously unexamined profile reads per run. It retains source-level counts, parse/retrieval failure types and off-target search metrics. Newly matched contacts can begin bounded, provisional enrichment immediately; they are not saved until the complete scanned cohort has passed the shared-route uniqueness check and the existing contact qualification gate. This preserves the existing V8 caller permission, evidence, screening and release rules.
+
+The local Exports > UK company research coverage selector now offers **Fresh website candidates for selected niche**, a two-column CSV of current identity-confirmed official websites excluding known local names/domains. This is a review input, not a qualified list or permission grant. Confirm actual niche and commercial research permission for each site before uploading to Approved websites, and import a fresh complete tracker snapshot. A shortage of fresh site inputs or valid public direct contacts cannot be solved solely with faster execution.
+
 ## Run the first pilot
 
 1. Obtain permission for commercial automated research and evidence retention. Keep the scope, permitted domains, date, licence or written approval and expiry with your source register. The app records your confirmation and checks site access. It cannot grant or verify a licence. British Made Clothing and the held eXp sources remain disabled.

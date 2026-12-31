@@ -125,6 +125,7 @@ async function releaseCallers(){
 let ukReport=null,ukPoll=null;
 function showUKCoverage(){
  const key=document.getElementById('uk-niche').value;
+ const seedLink=document.getElementById('uk-seed-download');if(seedLink){seedLink.hidden=!key;if(key)seedLink.href='/api/uk-research/seeds?niche='+encodeURIComponent(key);}
  const n=key?ukReport.groups[key]:ukReport.total;
  wsText('uk-coverage',n.companies+' companies · '+n.sites+' matched websites · '+n.named+' with named candidates · '+n.both+' with both. '+n.name_only+' have name-only website evidence.');
 }
@@ -233,7 +234,7 @@ function mountJobInspector(view){
 }
 function renderWorkspaceJobMetrics(job){
  const metric=job.source_metrics||{},sources=metric.source_counts||{},errors=metric.errors||{};
- const actor=job.actor_metrics||{};const actorItems=Object.entries(actor).filter(([k,v])=>k.startsWith('checked:')||k.startsWith('outcome:')||k==='duplicate_queue'||k==='scout_suggestions').map(([k,v])=>'<span class="ws-pill">'+esc(k.replace(':',' / ').replaceAll('_',' '))+': '+wsNum(v)+'</span>').join('');
+ const actor=job.actor_metrics||{};const actorItems=Object.entries(actor).filter(([k,v])=>k.startsWith('checked:')||k.startsWith('outcome:')||k==='duplicate_queue'||k==='scout_suggestions'||k.startsWith('profile_')||k.startsWith('known_profile_skip:')||k.startsWith('recent_profile_skip:')||k.startsWith('duplicate_contact:')||k.startsWith('source_error:')||k.startsWith('provisional_')||k.startsWith('directory_')||k==='shared_route_conflicts').map(([k,v])=>'<span class="ws-pill">'+esc(k.replace(':',' / ').replaceAll('_',' '))+': '+wsNum(v)+'</span>').join('');
  const items=Object.keys(sources).length?Object.entries(sources).map(([id,n])=>'<span class="ws-pill">'+esc(wsAdapterLabels[id]||wsLabel(id))+': '+wsNum(n)+' discovered'+(errors[id]?' · '+wsNum(errors[id])+' errors':'')+'</span>').join(''):'<span class="ws-small">No per-source metrics reported yet.</span>';
  wsHtml('ws-job-evidence','<div class="ws-job-evidence-title">Batch evidence and outcomes</div><div class="ws-job-metric-grid"><div>Eligible candidates <strong>'+wsNum(job.eligible_candidates)+'</strong></div><div>Duplicates excluded <strong>'+wsNum(job.duplicate_skipped)+'</strong></div><div>Contact-qualified <strong>'+wsNum(job.contact_qualified_count)+'</strong></div><div>Direct phone only <strong>'+wsNum(job.direct_phone_count||0)+'</strong></div><div>Released <strong>'+wsNum(job.released||0)+'</strong></div><div>Agency-qualified <strong>'+wsNum(job.agency_qualified_count)+'</strong></div><div>Fully enriched <strong>'+wsNum(job.qualified_count)+'</strong></div></div><div class="ws-actions">'+items+'</div>'+(actorItems?'<div class="ws-job-evidence-title">Microbatch actor outcomes</div><div class="ws-actions">'+actorItems+'</div>':'')+(job.error_message?'<p class="ws-small">'+esc(job.error_message)+'</p>':''));
 }

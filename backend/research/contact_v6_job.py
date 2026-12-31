@@ -3,7 +3,7 @@ import asyncio,datetime as dt,json,time
 from collections import Counter
 from database import Lead,ScrapeJob,Setting,SessionLocal
 from research.contact_v6 import (collect,person_keys,existing_keys,contact_assess,build_checks,
-                                sources_for,canon_mail,NETWORKS,SOCIAL)
+                                sources_for,canon_mail,NETWORKS,SOCIAL,profile_key)
 from research.qualification import assess,host,company_match,phone,email,shared_email,valid_source
 from research.research_cache import cached_crawl,cached_search
 from scrapers.providers import crawl_with_fallback,public_search,firecrawl_scrape,FIRECRAWL_LOCAL
@@ -101,16 +101,38 @@ async def run_async(job_id):
             if not j or j.status!='running':return
             j.leads_scraped=count;j.progress=min(45,5+count//10);db.commit()
     try:
+        known_profiles=set();last_scan=0.0
         with SessionLocal() as db:
             known=tracker(db)
-            for row in db.query(Lead.business_name,Lead.decision_maker_name,Lead.decision_maker_email,Lead.decision_maker_phone,Lead.email,Lead.phone).all():known.update(existing_keys(row))
-        recs,metrics=await collect(category,city,country,progress=progress,stop=lambda:ready(job_id),known_keys=known)
+            for row in db.query(Lead.business_name,Lead.website,Lead.source_urls,Lead.research_checks,Lead.decision_maker_name,Lead.decision_maker_email,Lead.decision_maker_phone,Lead.email,Lead.phone).all():
+                known.update(existing_keys(row))
+                if not row.decision_maker_name or not existing_keys(row):continue
+                try:src=json.loads(row.research_checks or '{}').get('source_record',{}).get('source','')
+                except (ValueError,AttributeError):src=''
+                for u in [row.website or '',src]+str(row.source_urls or '').splitlines():
+                    k=profile_key(u)
+                    if k:known_profiles.add(k)
+        async def scan(kind,stage,scans,counts,errors):
+            nonlocal last_scan
+            now=time.monotonic()
+            if stage not in ('index','links','done') and now-last_scan<3:return
+            last_scan=now
+            total=sum(v for k,v in scans.items() if k.startswith('profile_links:'))
+            examined=sum(v for k,v in scans.items() if k.startswith(('profile_fetched:','known_profile_skip:','recent_profile_skip:')))
+            with SessionLocal() as db:
+                job=db.get(ScrapeJob,job_id)
+                if not job or job.status!='running':return
+                data=json.loads(job.task_payload or '{}')
+                data.update({'profiles_seen':total,'profiles_examined':examined,'duplicate_skipped':sum(v for k,v in scans.items() if k.startswith(('known_profile_skip:','duplicate_contact:'))),'source_metrics':{'source_counts':counts,'errors':errors},'actor_metrics':scans})
+                job.task_payload=json.dumps(data);job.progress=max(job.progress or 0,min(45,round(5+40*examined/max(1,total),1)));db.commit()
+        recs,metrics=await collect(category,city,country,progress=progress,stop=lambda:ready(job_id),known_keys=known,known_profile_urls=known_profiles,on_scan=scan,max_unknown_pages=60)
         if not await ready(job_id):return
         with SessionLocal() as db:
             exclusions=tracker(db)
             saved=set()
             for row in db.query(Lead.business_name,Lead.decision_maker_name,Lead.decision_maker_email,Lead.decision_maker_phone,Lead.email,Lead.phone).all():saved.update(existing_keys(row))
-            fresh=[];duplicates=sum(metrics.get('pre_skipped_known_person',{}).values())
+            fresh=[];duplicates=sum(metrics.get('pre_skipped_known_person',{}).values())+sum(v for k,v in metrics.get('scan_metrics',{}).items() if k.startswith('known_profile_skip:'))
+            metrics.pop('scanned_urls',None)
             for rec in recs:
                 keys=person_keys(rec['name'],rec['decision_maker_email'],rec['decision_maker_phone'])
                 if not keys or keys&(exclusions|saved):duplicates+=1;continue

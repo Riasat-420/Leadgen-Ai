@@ -232,6 +232,9 @@ function updateJobUI(job) {
   }
 
   if(job.status==='running'||job.status==='paused'||job.status==='pending')document.getElementById('progress-text').textContent='Research progress: '+(job.eligible_candidates??job.leads_scraped??0)+' candidates; '+(job.contact_qualified_count??0)+' contact-qualified; '+(job.agency_qualified_count??0)+' agency-qualified; '+(job.qualified_count??0)+' fully enriched';
+  if(job.provider==='hybrid'&&['running','paused','pending'].includes(job.status)&&job.profiles_seen!=null){
+    const a=job.actor_metrics||{};document.getElementById('progress-text').textContent='Discovery: '+(job.profiles_examined||0)+'/'+job.profiles_seen+' profiles checked or skipped; '+(job.duplicate_skipped||0)+' known duplicates; '+(a.provisional_prepared||0)+' provisionally researched; '+(job.contact_qualified_count||0)+' verified and saved';
+  }
   if(job.mode==='caller')document.getElementById('progress-text').textContent=job.leads_scraped+' checked · '+job.leads_found+' / '+job.limit+' ready for screening · '+job.released+' released';
   if(job.status==='cancelled'){document.getElementById('progress-text').textContent='Job cancelled; saved results retained.';stopPolling();return;}
   if (job.status === 'completed') {

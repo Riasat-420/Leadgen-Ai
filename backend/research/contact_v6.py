@@ -9,6 +9,7 @@ from hashlib import sha256
 from urllib.parse import urlsplit, urljoin, parse_qs
 from urllib.robotparser import RobotFileParser
 from xml.etree import ElementTree
+from html import unescape
 import httpx
 from bs4 import BeautifulSoup
 from research.qualification import (phone,email,shared_email,host,norm,ROLE,valid_source,
@@ -195,7 +196,7 @@ class PublicReader:
         # external login or inaccessible endpoints. Also enforce robots crawl delay.
         u=urlsplit(url);root=f'{u.scheme}://{u.netloc}'
         allowed={host(x) for v in SOURCES.values() for x in v}|{host(ROLE_SOURCE)}
-        if u.scheme!='https' or u.username or u.password or host(url) not in allowed:raise ValueError('unapproved source')
+        if u.scheme!='https' or u.username or u.password or host(url) not in allowed or not permitted_url(url):raise ValueError('unapproved source')
         await public_url(url)
         if root not in self.rules:
             await CACHE.rate_limit(root,1.5)
@@ -226,21 +227,59 @@ def profile_links(html,url,prefix):
         if host(v)==host(url) and re.fullmatch(prefix+r'/?',p.path) and v not in out:out.append(v)
     return out
 
-async def collect(category,city,country,*,reader=None,progress=None,stop=None,enabled=None,known_keys=None):
+def profile_key(url):
+    """Only a specific configured public profile, never a directory root."""
+    if not permitted_url(url):return ''
+    try:
+        u=urlsplit(url);h=host(url);path=u.path.rstrip('/')
+        patterns={'kwuk.com':r'/agent/[^/]+','hortons.co':r'/agent/(?!page/)[^/]+',
+                  'thelettingexperts.co.uk':r'/agents/[^/]+','theavenue.co.uk':r'/agent-profile/[^/]+',
+                  'nested.com':r'/[a-z0-9-]+'}
+        if u.scheme!='https' or h not in patterns or u.query or u.fragment or not re.fullmatch(patterns[h],path):return ''
+        return h+path
+    except ValueError:return ''
+
+def sitemap_locations(text):
+    """Recover literal loc tags from a malformed public sitemap, not arbitrary URLs.
+    Each consumer still validates origin and exact profile path; never follow a
+    DTD/entity, cross-domain link, query URL, or redirect."""
+    if re.search(r'<!DOCTYPE|<!ENTITY',text,re.I):raise ValueError('Sitemap DTD is not allowed')
+    try:return [x.text for x in ElementTree.fromstring(text).iter() if x.tag.split('}')[-1]=='loc' and x.text]
+    except ElementTree.ParseError:
+        if re.search(r'<!DOCTYPE|<!ENTITY',text,re.I) or not re.search(r'<(?:urlset|sitemapindex)\b',text,re.I):raise
+        return [unescape(x.strip()) for x in re.findall(r'<loc(?:\s[^>]*)?>\s*([^<>]{1,2048}?)\s*</loc>',text,re.I)]
+
+async def collect(category,city,country,*,reader=None,progress=None,stop=None,enabled=None,known_keys=None,
+                  known_profile_urls=None,recent_urls=None,on_record=None,on_scan=None,max_unknown_pages=250):
+
     """Collect bounded source snapshots, respecting source delay. Report failures.
     Geographic scoping is fail-closed: only nationwide UK or explicit city matches.
     """
     if str(country).casefold() not in NATIONAL|{'england','scotland','wales','northern ireland'}:
         return [],{'errors':{'non_uk':1},'pages':{},'raw':0}
     reader=reader or PublicReader()
-    active=sources_for(category) if enabled is None else enabled;raw=[];source_counts=Counter();pre_skipped=Counter();known_keys=known_keys or set()
+    active=sources_for(category) if enabled is None else enabled;raw=[];source_counts=Counter();pre_skipped=Counter();known_keys=set(known_keys or ())
+    known_profile_urls=set(known_profile_urls or ());recent_urls=set(recent_urls or ())
+    scans=Counter();scanned_urls={};provisional=set();error_types=Counter()
+    async def report(kind,stage):
+        if on_scan:await on_scan(kind,stage,dict(scans),dict(source_counts),dict(error_types))
     def geo(rec):
         if city.casefold().strip() in NATIONAL and country.casefold().strip() in NATIONAL:return True
         # Do not assume locations are in requested home nation without evidence.
         return norm(city) in norm(rec['location']) if city.casefold().strip() not in NATIONAL|{'england','scotland','wales','northern ireland'} else norm(country) in norm(rec['location'])
     async def ready():return True if stop is None else await stop()
     async def add(kind,record):
-        if record and geo(record):raw.append(record);source_counts[kind]+=1
+        if record and geo(record):
+            raw.append(record);source_counts[kind]+=1
+            keys=person_keys(record['name'],record['decision_maker_email'],record['decision_maker_phone'])
+            if keys & known_keys:
+                pre_skipped[kind]+=1;scans['duplicate_contact:'+kind]+=1
+            elif keys and not keys & provisional:
+                provisional.update(keys);scans['new_candidate:'+kind]+=1
+                # Provisional processing is in memory only. Global shared-route
+                # collision checks below still run before anything is committed.
+                if on_record:await on_record(record)
+        else:scans['parser_or_geo_reject:'+kind]+=1
         if progress:await progress(kind,len(raw))
     async def source(kind):
         try:
@@ -261,18 +300,19 @@ async def collect(category,city,country,*,reader=None,progress=None,stop=None,en
                     except Exception:reader.errors[kind]+=1;break
                 return
             page=await reader.read(base)
+            scans['index_read:'+kind]+=1;await report(kind,'index')
             if kind=='nested':
                 role_page=await reader.read(SOURCES[kind][1])
                 if not re.search(r'self.employed|Nested Partner',BeautifulSoup(role_page,'lxml').get_text(' ',strip=True),re.I):return
                 urls=[]
-                for x in ElementTree.fromstring(page).iter():
-                    if not x.tag.endswith('}loc') or not x.text or host(x.text)!=host(base):continue
-                    path=urlsplit(x.text).path
+                for loc in sitemap_locations(page):
+                    if not profile_key(loc) or host(loc)!=host(base):continue
+                    path=urlsplit(loc).path
                     if not re.fullmatch(r'/[a-z0-9-]+',path):continue
                     if re.search(r'privacy|terms|cookie|contact|about|mortgage|calculator|partnership|inconversation|digital-doorknock|selling|letting|buying|career|invest|review|blog|valuation|home|offer|guide|register|help|press|company|region',path):continue
-                    urls.append(x.text)
+                    urls.append(loc)
             elif kind=='kw':
-                urls=[x.text for x in ElementTree.fromstring(page).iter() if x.tag.endswith('}loc') and x.text and host(x.text)==host(base) and re.fullmatch(r'/agent/[^/]+/?',urlsplit(x.text).path)]
+                urls=[loc for loc in sitemap_locations(page) if profile_key(loc) and host(loc)==host(base) and re.fullmatch(r'/agent/[^/]+/?',urlsplit(loc).path)]
             elif kind=='hortons':
                 urls=profile_links(page,base,r'/agent/(?!page/)[^/]+')
                 for p in range(2,5):
@@ -282,15 +322,38 @@ async def collect(category,city,country,*,reader=None,progress=None,stop=None,en
                     except Exception:reader.errors[kind]+=1
             elif kind=='tle':urls=profile_links(page,base,r'/agents/[^/]+')
             else:urls=profile_links(page,base,r'/agent-profile/[^/]+')
-            failures=0
-            for url in list(dict.fromkeys(urls))[:250]:
+            failures=0;checked=0
+            urls=list(dict.fromkeys(urls))[:250]
+            scans['profile_links:'+kind]=len(urls);await report(kind,'links')
+            for url in urls:
                 if not await ready():break
+                key=profile_key(url)
+                if not key:continue
+                if key in known_profile_urls:
+                    scans['known_profile_skip:'+kind]+=1
+                    if scans['known_profile_skip:'+kind]%10==0:await report(kind,'known_skip')
+                    continue
+                if key in recent_urls:
+                    scans['recent_profile_skip:'+kind]+=1
+                    if scans['recent_profile_skip:'+kind]%10==0:await report(kind,'recent_skip')
+                    continue
+                if checked>=max(1,min(250,int(max_unknown_pages))):
+                    scans['page_budget_reached:'+kind]=1;break
+                checked+=1
                 try:
-                    await add(kind,PARSERS[kind](await reader.read(url),url));failures=0
-                except Exception:
-                    reader.errors[kind]+=1;failures+=1
+                    html=await asyncio.wait_for(reader.read(url),timeout=30)
+                    rec=PARSERS[kind](html,url)
+                    scans['profile_fetched:'+kind]+=1
+                    await add(kind,rec);failures=0
+                    # Successful reads only. Errors remain retryable next run.
+                    scanned_urls[key]=dt.datetime.now(dt.timezone.utc).isoformat()
+                except Exception as exc:
+                    reader.errors[kind]+=1;error_types[kind+':'+type(exc).__name__]+=1;failures+=1
                     if failures>=3:break
-        except Exception:reader.errors[kind]+=1
+                finally:await report(kind,'profile')
+        except Exception as exc:
+            reader.errors[kind]+=1;error_types[kind+':'+type(exc).__name__]+=1
+        finally:await report(kind,'done')
     try:await asyncio.gather(*(source(k) for k in active if k in SOURCES and permitted_url(SOURCES[k][0])))
     finally:await reader.close()
     # Discard within-source/cross-source duplicates; conflicting shared contact
@@ -301,8 +364,9 @@ async def collect(category,city,country,*,reader=None,progress=None,stop=None,en
         if k not in people or len(r['socials'])+bool(r['business_phone'])>len(people[k]['socials'])+bool(people[k]['business_phone']):people[k]=r
     for r in people.values():
         routes[phone(r['decision_maker_phone'],'UK')]+=1;routes[canon_mail(r['decision_maker_email'])]+=1
-    out=[r for r in people.values() if routes[phone(r['decision_maker_phone'],'UK')]==1 and routes[canon_mail(r['decision_maker_email'])]==1]
-    return out,{'raw':len(raw),'distinct_people':len(out),'source_counts':dict(source_counts),'pages':dict(reader.pages),'errors':dict(reader.errors),'pre_skipped_known_person':dict(pre_skipped),'paid':False}
+    distinct=[r for r in people.values() if routes[phone(r['decision_maker_phone'],'UK')]==1 and routes[canon_mail(r['decision_maker_email'])]==1]
+    out=[r for r in distinct if not person_keys(r['name'],r['decision_maker_email'],r['decision_maker_phone']) & known_keys]
+    return out,{'raw':len(raw),'distinct_people':len(distinct),'source_counts':dict(source_counts),'pages':dict(reader.pages),'errors':dict(reader.errors),'error_types':dict(error_types),'scan_metrics':dict(scans),'scanned_urls':scanned_urls,'shared_route_conflicts':len(people)-len(distinct),'pre_skipped_known_person':dict(pre_skipped),'paid':False}
 
 def build_checks(rec,category,city,country):
     stamp=dt.datetime.now(dt.timezone.utc).isoformat()
